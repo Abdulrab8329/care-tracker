@@ -48,7 +48,16 @@ export function createApp(): Express {
   // HTTP Request Logging with latency and correlation ID
   app.use(requestLogger);
 
-  // API Routes
+  // Root & Health Check Routes
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      name: 'CareTracker API',
+      status: 'ok',
+      version: '1.0.0',
+      health: '/v1/health',
+    });
+  });
+  app.use('/health', healthRouter);
   app.use('/v1', healthRouter);
   app.use('/v1/auth', authRoutes);
   app.use('/v1/patients', patientRoutes);

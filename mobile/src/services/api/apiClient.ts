@@ -2,10 +2,11 @@ import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Platform } from 'react-native';
 import { TokenStorage } from './tokenStorage';
 
-// Configurable Base URL: Points to host Wi-Fi IP so physical devices and emulators connect directly
-export const DEFAULT_BASE_URL = 'http://10.205.129.178:3000/v1';
-// export const DEFAULT_BASE_URL = 'http://192.168.1.5:3000/v1';
-
+// Production Cloud Backend (Vercel + Neon)
+export const DEFAULT_BASE_URL = 'https://care-tracker-ruddy.vercel.app/v1';
+// Local development fallback:
+// export const DEFAULT_BASE_URL = 'http://10.205.129.178:3000/v1';
+ 
 export class ApiError extends Error {
   constructor(
     public statusCode: number,

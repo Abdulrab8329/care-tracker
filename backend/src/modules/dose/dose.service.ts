@@ -1,4 +1,4 @@
-import { DoseStatus } from '@prisma/client';
+import { DoseStatus, ScheduleStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { AppError } from '../auth/auth.service';
 import { createUtcTimestamp, formatCalendarDate } from '../medicine/doseGenerator';
@@ -345,7 +345,7 @@ export class DoseService {
       await medicineService.generateDosesForPatient(patientId, patient.createdByUserId, 7);
     }
 
-    const doses = await prisma.doseEvent.findMany({
+    const rawDoses = await prisma.doseEvent.findMany({
       where: {
         patientId,
         scheduledAt: { gte: dayStartUtc, lte: dayEndUtc },
@@ -355,9 +355,34 @@ export class DoseService {
         medicine: {
           select: { imageUrl: true },
         },
+        schedule: {
+          select: { status: true },
+        },
       },
       orderBy: { scheduledAt: 'asc' },
     });
+
+    // Deduplicate doses: If duplicate occurrences exist for the same medicine at the exact same time
+    // (e.g. from an archived schedule version that was updated), retain the single canonical dose.
+    // Preference: TAKEN > SKIPPED > active schedule UPCOMING > UPCOMING
+    const deduplicatedMap = new Map<string, typeof rawDoses[0]>();
+    for (const d of rawDoses) {
+      const key = `${d.medicineId}_${d.scheduledAt.toISOString()}`;
+      const existing = deduplicatedMap.get(key);
+      if (!existing) {
+        deduplicatedMap.set(key, d);
+      } else {
+        if (d.status === DoseStatus.TAKEN && existing.status !== DoseStatus.TAKEN) {
+          deduplicatedMap.set(key, d);
+        } else if (existing.status !== DoseStatus.TAKEN && d.schedule?.status === ScheduleStatus.ACTIVE) {
+          deduplicatedMap.set(key, d);
+        }
+      }
+    }
+
+    const doses = Array.from(deduplicatedMap.values()).sort(
+      (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()
+    );
 
     return {
       date: dateStr,

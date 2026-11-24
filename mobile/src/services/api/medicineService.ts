@@ -168,23 +168,33 @@ export const MedicineService = {
     const updateResponse = await apiClient.put(`/medicines/${medicineId}`, payload);
     const updatedMed = updateResponse.data?.data;
 
-    // 2. If schedule exists and timings changed, version the schedule
+    // 2. Only version the schedule if timings, dose amount, or recurrence actually changed!
     const existingSchedule = existingMedicine.schedules[0];
     if (existingSchedule && data.timings?.[0]) {
       const firstTiming = data.timings[0];
-      const todayStr = new Date().toISOString().split('T')[0];
+      const hasTimingChanged =
+        existingSchedule.timeOfDay !== firstTiming.time &&
+        existingSchedule.timesOfDay?.[0] !== firstTiming.time;
+      const hasDoseChanged =
+        existingSchedule.doseAmount !== firstTiming.dosageQuantity;
+      const hasRecurrenceChanged =
+        existingSchedule.recurrenceType !== data.recurrenceType;
 
-      await apiClient.put(`/medicines/${medicineId}/schedules/${existingSchedule.id}`, {
-        recurrenceType: mapRecurrenceToBackend(data.recurrenceType),
-        intervalDays: data.intervalDays,
-        selectedWeekdays: data.selectedWeekdays,
-        timeOfDay: firstTiming.time,
-        doseAmount: firstTiming.dosageQuantity || '1 dose',
-        slotLabel: firstTiming.label || undefined,
-        startDate: data.startDate || todayStr,
-        endDate: data.endDate || undefined,
-        anchorDate: data.startDate || todayStr,
-      });
+      if (hasTimingChanged || hasDoseChanged || hasRecurrenceChanged) {
+        const todayStr = new Date().toISOString().split('T')[0];
+
+        await apiClient.put(`/medicines/${medicineId}/schedules/${existingSchedule.id}`, {
+          recurrenceType: mapRecurrenceToBackend(data.recurrenceType),
+          intervalDays: data.intervalDays,
+          selectedWeekdays: data.selectedWeekdays,
+          timeOfDay: firstTiming.time,
+          doseAmount: firstTiming.dosageQuantity || '1 dose',
+          slotLabel: firstTiming.label || undefined,
+          startDate: data.startDate || todayStr,
+          endDate: data.endDate || undefined,
+          anchorDate: data.startDate || todayStr,
+        });
+      }
     }
 
     return mapBackendMedicineToFrontend(updatedMed);

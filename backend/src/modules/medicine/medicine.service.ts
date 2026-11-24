@@ -335,11 +335,10 @@ export class MedicineService {
         },
       });
 
-      // 2. Cancel future unconfirmed dose events for the old schedule
+      // 2. Cancel unconfirmed dose events for the old schedule (including today if still UPCOMING or DUE)
       await tx.doseEvent.updateMany({
         where: {
           scheduleId: oldSchedule.id,
-          scheduledAt: { gt: now },
           status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] },
         },
         data: { status: DoseStatus.CANCELLED },
@@ -379,6 +378,24 @@ export class MedicineService {
       );
 
       for (const occ of occurrences) {
+        // Prevent duplicate doses on same day for this medicine if already taken or skipped
+        const existingActed = await tx.doseEvent.findFirst({
+          where: {
+            medicineId: medicine.id,
+            scheduledAt: occ,
+            status: { in: [DoseStatus.TAKEN, DoseStatus.SKIPPED] },
+          },
+        });
+
+        if (existingActed) {
+          // Re-link the existing taken/skipped dose to the new schedule version
+          await tx.doseEvent.update({
+            where: { id: existingActed.id },
+            data: { scheduleId: newSchedule.id },
+          });
+          continue;
+        }
+
         await tx.doseEvent.upsert({
           where: {
             scheduleId_scheduledAt: {

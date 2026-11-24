@@ -22,12 +22,18 @@ export function RootNavigator() {
   const insets = useSafeAreaInsets();
   const currentStep = useAuthStore((s) => s.currentStep);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const initAuth = useAuthStore((s) => s.initAuth);
   const bootstrapData = usePatientStore((s) => s.bootstrapData);
   const [currentTab, setCurrentTab] = useState<MainTabType>('today');
   const [isAddPatientModalVisible, setIsAddPatientModalVisible] = useState(false);
 
   const todayDoses = usePatientStore((s) => s.todayDoses);
   const { createPatient } = usePatientManagement();
+
+  // Restore authenticated session on app launch
+  useEffect(() => {
+    initAuth();
+  }, [initAuth]);
 
   useEffect(() => {
     if (isAuthenticated || currentStep === 'authenticated') {

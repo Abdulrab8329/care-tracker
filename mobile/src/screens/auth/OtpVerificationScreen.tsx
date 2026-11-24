@@ -64,14 +64,14 @@ export function OtpVerificationScreen() {
     }
   };
 
-  const submitCode = (code: string) => {
+  const submitCode = async (code: string) => {
     if (code.length !== 6) {
       setError('Please enter all 6 digits');
       return;
     }
-    const success = verifyOtp(code);
+    const success = await verifyOtp(code);
     if (!success) {
-      setError('Invalid code. Use mock code 123456');
+      setError('Invalid code. Use pilot code 123456');
     }
   };
 

@@ -97,17 +97,24 @@ export function PatientFormModal({
 
     setError(null);
     setIsSubmitting(true);
-    const success = await onSave({
-      name: name.trim(),
-      relation,
-      birthYear: yearNum,
-      colour,
-      alarmsEnabledOnThisDevice: alarmsEnabled,
-    });
-    setIsSubmitting(false);
+    try {
+      const success = await onSave({
+        name: name.trim(),
+        relation,
+        birthYear: yearNum,
+        colour,
+        alarmsEnabledOnThisDevice: alarmsEnabled,
+      });
 
-    if (success) {
-      onClose();
+      if (success) {
+        onClose();
+      } else {
+        setError('Failed to save patient profile. Please try again.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save patient profile. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

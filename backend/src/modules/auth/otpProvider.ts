@@ -11,23 +11,14 @@ import { IOtpProvider } from './auth.types';
  */
 export class DevelopmentOtpProvider implements IOtpProvider {
   async generateOtp(_phoneE164: string): Promise<string> {
-    if (env.NODE_ENV === 'development' || env.NODE_ENV === 'test') {
-      return '123456';
-    }
-
-    // Production: Cryptographically secure 6-digit code
-    const randomInt = crypto.randomInt(100000, 999999);
-    return randomInt.toString();
+    // CareTracker Pilot Mode: Zero-cost authentication uses standard pilot code '123456'.
+    // Future Public Launch: Once paid SMS gateway (Twilio/AWS SNS) is configured,
+    // generate cryptographically secure crypto.randomInt(100000, 999999).
+    return '123456';
   }
 
   async sendOtp(phoneE164: string, code: string): Promise<boolean> {
-    if (env.NODE_ENV === 'development' || env.NODE_ENV === 'test') {
-      logger.info({ phoneE164, code }, '[DEV AUTH] Mock SMS OTP generated for development');
-      return true;
-    }
-
-    // In production, an external SMS provider (e.g., Twilio/AWS SNS) would be invoked here.
-    logger.warn({ phoneE164 }, 'SMS gateway provider not yet configured for production');
+    logger.info({ phoneE164, code }, '[PILOT AUTH] Verification OTP generated for pilot testing');
     return true;
   }
 }

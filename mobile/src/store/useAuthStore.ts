@@ -2,6 +2,8 @@ import { createStore } from './createStore';
 import { User, AuthStep } from '../types/auth';
 import { AuthService } from '../services/api/authService';
 import { InvitationService } from '../services/api/invitationService';
+import { TokenStorage } from '../services/api/tokenStorage';
+import { PersistentStorage } from '../services/storage/persistentStorage';
 
 interface AuthState {
   user: User | null;
@@ -11,6 +13,7 @@ interface AuthState {
   otpCountdown: number;
 
   // Actions
+  initAuth: () => Promise<void>;
   setStep: (step: AuthStep) => void;
   requestOtp: (phone: string) => Promise<void>;
   verifyOtp: (code: string) => Promise<boolean>;
@@ -27,6 +30,24 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
   currentStep: 'phone',
   pendingPhone: '',
   otpCountdown: 30,
+
+  initAuth: async () => {
+    try {
+      const tokens = await TokenStorage.restoreTokens();
+      const userJson = await PersistentStorage.getItem('auth_user');
+      if (tokens.accessToken && userJson) {
+        const user: User = JSON.parse(userJson);
+        set({
+          user,
+          isAuthenticated: true,
+          currentStep: 'authenticated',
+        });
+        return;
+      }
+    } catch (e) {
+      console.warn('[AUTH] Error initializing auth from storage:', e);
+    }
+  },
 
   setStep: (step: AuthStep) => {
     set({ currentStep: step });
@@ -47,15 +68,19 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
       );
 
       if (result?.user) {
+        const newUser: User = {
+          id: result.user.id,
+          phone: result.user.phoneE164,
+          name: result.user.name || name,
+          isPhoneVerified: result.user.isPhoneVerified,
+          phoneVerifiedAt: result.user.phoneVerifiedAt,
+          createdAt: result.user.createdAt,
+        };
+
+        PersistentStorage.setItem('auth_user', JSON.stringify(newUser)).catch(() => {});
+
         set({
-          user: {
-            id: result.user.id,
-            phone: result.user.phoneE164,
-            name: result.user.name || name,
-            isPhoneVerified: result.user.isPhoneVerified,
-            phoneVerifiedAt: result.user.phoneVerifiedAt,
-            createdAt: result.user.createdAt,
-          },
+          user: newUser,
           isAuthenticated: true,
           currentStep: 'authenticated',
         });
@@ -93,13 +118,17 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
     try {
       const result = await AuthService.verifyOtp(phone, code);
       if (result?.user) {
+        const verifiedUser: User = {
+          id: result.user.id,
+          phone: result.user.phoneE164,
+          name: result.user.name || 'User',
+          createdAt: result.user.createdAt,
+        };
+
+        PersistentStorage.setItem('auth_user', JSON.stringify(verifiedUser)).catch(() => {});
+
         set({
-          user: {
-            id: result.user.id,
-            phone: result.user.phoneE164,
-            name: result.user.name || 'User',
-            createdAt: result.user.createdAt,
-          },
+          user: verifiedUser,
           currentStep: 'onboarding',
         });
         return true;
@@ -148,6 +177,8 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
       createdAt: currentUser?.createdAt || new Date().toISOString(),
     };
 
+    PersistentStorage.setItem('auth_user', JSON.stringify(finalUser)).catch(() => {});
+
     set({
       user: finalUser,
       isAuthenticated: true,
@@ -160,17 +191,25 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
     if (!trimmed) return false;
     try {
       const updated = await AuthService.updateProfile(trimmed);
-      set((state) => ({
-        user: state.user
-          ? { ...state.user, name: updated.name || trimmed }
-          : { id: updated.id, phone: updated.phoneE164, name: updated.name || trimmed, createdAt: updated.createdAt },
-      }));
+      const updatedUser: User = {
+        id: updated.id,
+        phone: updated.phoneE164,
+        name: updated.name || trimmed,
+        createdAt: updated.createdAt,
+      };
+
+      PersistentStorage.setItem('auth_user', JSON.stringify(updatedUser)).catch(() => {});
+
+      set({ user: updatedUser });
       return true;
     } catch (e) {
       console.warn('[AUTH] updateProfile API fallback:', e);
-      set((state) => ({
-        user: state.user ? { ...state.user, name: trimmed } : null,
-      }));
+      set((state) => {
+        if (!state.user) return { user: null };
+        const u = { ...state.user, name: trimmed };
+        PersistentStorage.setItem('auth_user', JSON.stringify(u)).catch(() => {});
+        return { user: u };
+      });
       return false;
     }
   },
@@ -181,6 +220,8 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
     } catch (e) {
       console.warn('[AUTH] Logout API error:', e);
     } finally {
+      TokenStorage.clearTokens();
+      PersistentStorage.removeItem('auth_user').catch(() => {});
       set({
         user: null,
         isAuthenticated: false,

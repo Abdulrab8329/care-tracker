@@ -47,7 +47,7 @@ export function usePatientManagement() {
       const valError = validatePatientForm(data);
       if (valError) {
         setError(valError);
-        return null;
+        throw new Error(valError);
       }
 
       setLoading(true);
@@ -57,8 +57,9 @@ export function usePatientManagement() {
         addPatientToStore(newPatient);
         return newPatient;
       } catch (err: any) {
-        setError(err.message || 'Failed to create patient profile');
-        return null;
+        const msg = err.response?.data?.error?.message || err.message || 'Failed to create patient profile';
+        setError(msg);
+        throw new Error(msg);
       } finally {
         setLoading(false);
       }
@@ -75,8 +76,9 @@ export function usePatientManagement() {
       data: Partial<PatientFormData>
     ): Promise<boolean> => {
       if (data.name !== undefined && data.name.trim().length < 2) {
-        setError('Patient name must have at least 2 characters');
-        return false;
+        const msg = 'Patient name must have at least 2 characters';
+        setError(msg);
+        throw new Error(msg);
       }
 
       setLoading(true);
@@ -86,8 +88,9 @@ export function usePatientManagement() {
         updatePatientInStore(patientId, updates);
         return true;
       } catch (err: any) {
-        setError(err.message || 'Failed to update patient');
-        return false;
+        const msg = err.response?.data?.error?.message || err.message || 'Failed to update patient';
+        setError(msg);
+        throw new Error(msg);
       } finally {
         setLoading(false);
       }

@@ -295,6 +295,45 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    // =========================================================================
+    // Persistent Storage (Android SharedPreferences)
+    // Allows persisting auth tokens and session data without external packages
+    // =========================================================================
+
+    private val authPrefs by lazy {
+        reactContext.getSharedPreferences("caretracker_auth_storage", Context.MODE_PRIVATE)
+    }
+
+    @ReactMethod
+    fun setItem(key: String, value: String, promise: Promise) {
+        try {
+            authPrefs.edit().putString(key, value).apply()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("STORAGE_SET_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getItem(key: String, promise: Promise) {
+        try {
+            val value = authPrefs.getString(key, null)
+            promise.resolve(value)
+        } catch (e: Exception) {
+            promise.reject("STORAGE_GET_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun removeItem(key: String, promise: Promise) {
+        try {
+            authPrefs.edit().remove(key).apply()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("STORAGE_REMOVE_ERROR", e.message, e)
+        }
+    }
+
     // Required for React Native event emitters
     @ReactMethod
     fun addListener(eventName: String) {}

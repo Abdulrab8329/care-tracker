@@ -24,6 +24,9 @@ import {
 export function createApp(): Express {
   const app = express();
 
+  // Trust first proxy (Vercel edge router / reverse proxy)
+  app.set('trust proxy', 1);
+
   // Security Headers
   app.use(helmet());
 

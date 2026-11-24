@@ -385,6 +385,61 @@ export class AuthService {
           throw new AppError(404, 'Invitation code not found', 'INVITATION_NOT_FOUND');
         }
         if (existing.status === InvitationStatus.ACCEPTED) {
+          // Idempotent recovery: If this invitation was already redeemed by THIS EXACT phone number,
+          // recover gracefully and issue fresh tokens instead of throwing 409
+          if (existing.acceptedByUserId) {
+            const acceptedUser = await tx.user.findUnique({
+              where: { id: existing.acceptedByUserId },
+            });
+
+            if (acceptedUser && acceptedUser.phoneE164 === phoneE164) {
+              const familyId = crypto.randomUUID();
+              const rawRefreshToken = crypto.randomBytes(40).toString('hex');
+              const refreshHash = this.hashToken(rawRefreshToken);
+              const refreshExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+              await tx.refreshToken.create({
+                data: {
+                  userId: acceptedUser.id,
+                  tokenHash: refreshHash,
+                  familyId,
+                  deviceId: deviceId || null,
+                  expiresAt: refreshExpiresAt,
+                },
+              });
+
+              const accessToken = this.generateAccessToken({
+                userId: acceptedUser.id,
+                phoneE164: acceptedUser.phoneE164,
+              });
+
+              const patient = await tx.patient.findUniqueOrThrow({
+                where: { id: existing.patientId },
+              });
+
+              return {
+                user: {
+                  id: acceptedUser.id,
+                  phoneE164: acceptedUser.phoneE164,
+                  name: acceptedUser.name,
+                  isPhoneVerified: acceptedUser.isPhoneVerified,
+                  phoneVerifiedAt: acceptedUser.phoneVerifiedAt,
+                },
+                tokens: {
+                  accessToken,
+                  refreshToken: rawRefreshToken,
+                  expiresIn: 900,
+                },
+                patient: {
+                  id: patient.id,
+                  name: patient.name,
+                  colour: patient.colour,
+                  userRelation: existing.relation,
+                },
+              };
+            }
+          }
+
           throw new AppError(
             409,
             'This invitation code has already been redeemed',

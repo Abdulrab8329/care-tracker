@@ -21,7 +21,7 @@ export class ApiError extends Error {
 
 export const apiClient = axios.create({
   baseURL: DEFAULT_BASE_URL,
-  timeout: 10000, // 10 seconds
+  timeout: 30000, // 30 seconds for real-world mobile cellular networks
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -135,6 +135,14 @@ export function normalizeError(error: AxiosError<any>): ApiError {
       data.code || (error.response.status >= 500 ? 'SERVER_ERROR' : 'BAD_REQUEST'),
       data.message || error.message || 'An unexpected server error occurred',
       data.details
+    );
+  }
+
+  if (error.code === 'ECONNABORTED' || error.message?.toLowerCase().includes('timeout')) {
+    return new ApiError(
+      0,
+      'TIMEOUT_ERROR',
+      'Connection timed out. Please check your signal and tap to try again.'
     );
   }
 

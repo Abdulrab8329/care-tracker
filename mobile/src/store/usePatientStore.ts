@@ -1,0 +1,467 @@
+import { createStore } from './createStore';
+import { Patient, Caretaker } from '../types/patient';
+import { Medicine } from '../types/medicine';
+import { DoseEvent, DoseStatus } from '../types/dose';
+import { syncPatientDoses } from '../utils/doseGenerator';
+import { PatientService } from '../services/api/patientService';
+import { MedicineService } from '../services/api/medicineService';
+import { DoseService } from '../services/api/doseService';
+
+interface PatientState {
+  patients: Patient[];
+  selectedPatientId: string;
+  caretakers: Record<string, Caretaker[]>; // patientId -> Caretakers
+  medicines: Medicine[];
+  todayDoses: DoseEvent[];
+  isLoading: boolean;
+  isBootstrapped: boolean;
+  error: string | null;
+
+  // Actions
+  selectPatient: (id: string) => void;
+  toggleDeviceAlarm: (patientId: string) => void;
+  markDoseStatus: (doseId: string, status: DoseStatus) => void;
+  markGroupDosesStatus: (doseIds: string[], status: DoseStatus) => void;
+  snoozeDose: (doseId: string, minutes: number) => void;
+  snoozeGroupDoses: (doseIds: string[], minutes: number) => void;
+  addPatient: (patient: Patient) => void;
+  updatePatient: (id: string, updates: Partial<Patient>) => void;
+  deletePatient: (id: string) => void;
+  inviteCaretaker: (patientId: string, caretaker: Caretaker) => void;
+  revokeCaretaker: (patientId: string, caretakerId: string) => void;
+  addMedicine: (medicine: Medicine) => void;
+  updateMedicine: (id: string, updated: Medicine) => void;
+  discontinueMedicine: (id: string) => void;
+  reactivateMedicine: (id: string) => void;
+  syncDoses: (patientId?: string) => void;
+  fetchLivePatients: () => Promise<void>;
+  fetchLiveTodayDoses: (patientId?: string) => Promise<void>;
+  fetchLiveMedicines: (patientId?: string) => Promise<void>;
+  fetchLiveCaretakers: (patientId?: string) => Promise<void>;
+  bootstrapData: () => Promise<void>;
+}
+
+export const usePatientStore = createStore<PatientState>((set, get) => ({
+  patients: [],
+  selectedPatientId: '',
+  caretakers: {},
+  medicines: [],
+  todayDoses: [],
+  isLoading: false,
+  isBootstrapped: false,
+  error: null,
+
+  selectPatient: (id: string) => {
+    set({ selectedPatientId: id });
+    if (id) {
+      get().fetchLiveTodayDoses(id);
+      get().fetchLiveMedicines(id);
+      get().fetchLiveCaretakers(id);
+    }
+  },
+
+  toggleDeviceAlarm: (patientId: string) => {
+    const current = get().patients.find((p) => p.id === patientId);
+    if (current) {
+      PatientService.updateDeviceAlarmPreference(
+        patientId,
+        !current.alarmsEnabledOnThisDevice
+      ).catch((e) => console.warn('[PATIENT API] alarm toggle fallback:', e));
+    }
+
+    set((state) => ({
+      patients: state.patients.map((p) =>
+        p.id === patientId
+          ? { ...p, alarmsEnabledOnThisDevice: !p.alarmsEnabledOnThisDevice }
+          : p
+      ),
+    }));
+  },
+
+  markDoseStatus: (doseId: string, status: DoseStatus) => {
+    const now = new Date();
+
+    if (status === 'taken') {
+      DoseService.takeDose(doseId).catch((e) =>
+        console.warn('[DOSE API] takeDose fallback:', e)
+      );
+    } else if (status === 'skipped') {
+      DoseService.skipDose(doseId).catch((e) =>
+        console.warn('[DOSE API] skipDose fallback:', e)
+      );
+    }
+
+    set((state) => ({
+      todayDoses: state.todayDoses.map((d) => {
+        if (d.id !== doseId) return d;
+        const diffMs = now.getTime() - new Date(d.scheduledAt).getTime();
+        const isLate = status === 'taken' && diffMs > 30 * 60 * 1000; // 30-min clinical grace period
+        return {
+          ...d,
+          status,
+          isLate: isLate || d.isLate,
+          actedAt: now.toISOString(),
+          markedByNameSnapshot: 'You',
+        };
+      }),
+    }));
+  },
+
+  markGroupDosesStatus: (doseIds: string[], status: DoseStatus) => {
+    const now = new Date();
+
+    if (status === 'taken' || status === 'skipped') {
+      const patientId = get().selectedPatientId;
+      DoseService.bulkConfirmDoses(
+        patientId,
+        doseIds,
+        status.toUpperCase() as 'TAKEN' | 'SKIPPED'
+      ).catch((e) => console.warn('[DOSE API] bulkConfirm fallback:', e));
+    }
+
+    set((state) => ({
+      todayDoses: state.todayDoses.map((d) => {
+        if (!doseIds.includes(d.id)) return d;
+        const diffMs = now.getTime() - new Date(d.scheduledAt).getTime();
+        const isLate = status === 'taken' && diffMs > 30 * 60 * 1000;
+        return {
+          ...d,
+          status,
+          isLate: isLate || d.isLate,
+          actedAt: now.toISOString(),
+          markedByNameSnapshot: 'You',
+        };
+      }),
+    }));
+  },
+
+  snoozeDose: (doseId: string, minutes: number) => {
+    DoseService.snoozeDose(doseId, minutes).catch((e) =>
+      console.warn('[DOSE API] snoozeDose fallback:', e)
+    );
+
+    const snoozedTime = new Date(Date.now() + minutes * 60 * 1000);
+    set((state) => ({
+      todayDoses: state.todayDoses.map((d) =>
+        d.id === doseId
+          ? {
+              ...d,
+              status: 'upcoming' as DoseStatus,
+              snoozedUntil: snoozedTime.toISOString(),
+            }
+          : d
+      ),
+    }));
+  },
+
+  snoozeGroupDoses: (doseIds: string[], minutes: number) => {
+    doseIds.forEach((id) => {
+      DoseService.snoozeDose(id, minutes).catch((e) =>
+        console.warn('[DOSE API] snoozeGroup fallback:', e)
+      );
+    });
+
+    const snoozedTime = new Date(Date.now() + minutes * 60 * 1000);
+    set((state) => ({
+      todayDoses: state.todayDoses.map((d) =>
+        doseIds.includes(d.id)
+          ? {
+              ...d,
+              status: 'upcoming' as DoseStatus,
+              snoozedUntil: snoozedTime.toISOString(),
+            }
+          : d
+      ),
+    }));
+  },
+
+  addPatient: (newPatient: Patient) => {
+    set((state) => ({
+      patients: [...state.patients, newPatient],
+      selectedPatientId: newPatient.id,
+      caretakers: {
+        ...state.caretakers,
+        [newPatient.id]: [
+          {
+            id: `ctk_self_${Date.now()}`,
+            patientId: newPatient.id,
+            name: 'You (Creator)',
+            phone: '+91 98765 43210',
+            relation: newPatient.relation === 'self' ? 'Self' : 'Caretaker',
+            status: 'active',
+            invitedAt: new Date().toISOString(),
+          },
+        ],
+      },
+    }));
+  },
+
+  updatePatient: (id: string, updates: Partial<Patient>) => {
+    set((state) => ({
+      patients: state.patients.map((p) =>
+        p.id === id ? { ...p, ...updates, updatedAt: new Date().toISOString() } : p
+      ),
+    }));
+  },
+
+  deletePatient: (id: string) => {
+    set((state) => {
+      const remaining = state.patients.filter((p) => p.id !== id);
+      const nextSelected =
+        state.selectedPatientId === id
+          ? remaining[0]?.id || ''
+          : state.selectedPatientId;
+      return {
+        patients: remaining,
+        selectedPatientId: nextSelected,
+      };
+    });
+  },
+
+  inviteCaretaker: (patientId: string, caretaker: Caretaker) => {
+    set((state) => {
+      const list = state.caretakers[patientId] || [];
+      const updatedList = [...list, caretaker];
+      return {
+        caretakers: {
+          ...state.caretakers,
+          [patientId]: updatedList,
+        },
+        patients: state.patients.map((p) =>
+          p.id === patientId ? { ...p, caretakersCount: updatedList.length } : p
+        ),
+      };
+    });
+  },
+
+  revokeCaretaker: (patientId: string, caretakerId: string) => {
+    set((state) => {
+      const list = state.caretakers[patientId] || [];
+      const updatedList = list.filter((c) => c.id !== caretakerId);
+      return {
+        caretakers: {
+          ...state.caretakers,
+          [patientId]: updatedList,
+        },
+        patients: state.patients.map((p) =>
+          p.id === patientId ? { ...p, caretakersCount: updatedList.length } : p
+        ),
+      };
+    });
+  },
+
+  addMedicine: (newMed: Medicine) => {
+    set((state) => {
+      const updatedMeds = [...state.medicines, newMed];
+      const today = new Date();
+      const updatedDoses = syncPatientDoses(
+        newMed.patientId,
+        updatedMeds,
+        state.todayDoses,
+        [today]
+      );
+      return {
+        medicines: updatedMeds,
+        todayDoses: updatedDoses,
+      };
+    });
+  },
+
+  updateMedicine: (id: string, updatedMed: Medicine) => {
+    set((state) => {
+      const updatedMeds = state.medicines.map((m) =>
+        m.id === id ? updatedMed : m
+      );
+      const today = new Date();
+      // Requirement 4: Historical confirmed doses are never modified.
+      // Adjust future/pending doses for new schedule while preserving taken/skipped history.
+      const updatedDoses = syncPatientDoses(
+        updatedMed.patientId,
+        updatedMeds,
+        state.todayDoses,
+        [today]
+      );
+      return {
+        medicines: updatedMeds,
+        todayDoses: updatedDoses,
+      };
+    });
+  },
+
+  discontinueMedicine: (id: string) => {
+    set((state) => {
+      const targetMed = state.medicines.find((m) => m.id === id);
+      if (!targetMed) return state;
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const updatedMeds = state.medicines.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              status: 'discontinued' as const,
+              discontinuedAt: new Date().toISOString(),
+              schedules: m.schedules.map((sch) => ({
+                ...sch,
+                endDate: todayStr,
+              })),
+            }
+          : m
+      );
+
+      // Requirement 4: Past / taken / skipped doses are NEVER removed.
+      // Only future unconfirmed ('upcoming') doses for this discontinued medicine are removed.
+      const updatedDoses = state.todayDoses.filter((d) => {
+        if (d.medicineId !== id) return true;
+        // Keep if already acted upon (taken or skipped)
+        return d.status === 'taken' || d.status === 'skipped';
+      });
+
+      return {
+        medicines: updatedMeds,
+        todayDoses: updatedDoses,
+      };
+    });
+  },
+
+  reactivateMedicine: (id: string) => {
+    set((state) => {
+      const targetMed = state.medicines.find((m) => m.id === id);
+      if (!targetMed) return state;
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const updatedMeds = state.medicines.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              status: 'active' as const,
+              discontinuedAt: undefined,
+              schedules: m.schedules.map((sch) => ({
+                ...sch,
+                startDate: todayStr,
+                endDate: undefined,
+              })),
+            }
+          : m
+      );
+
+      const today = new Date();
+      const updatedDoses = syncPatientDoses(
+        targetMed.patientId,
+        updatedMeds,
+        state.todayDoses,
+        [today]
+      );
+
+      return {
+        medicines: updatedMeds,
+        todayDoses: updatedDoses,
+      };
+    });
+  },
+
+  syncDoses: (patientId?: string) => {
+    set((state) => {
+      const targetPatientId = patientId || state.selectedPatientId;
+      const today = new Date();
+      const updatedDoses = syncPatientDoses(
+        targetPatientId,
+        state.medicines,
+        state.todayDoses,
+        [today]
+      );
+      return {
+        todayDoses: updatedDoses,
+      };
+    });
+  },
+
+  fetchLivePatients: async () => {
+    try {
+      const livePatients = await PatientService.getPatients();
+      set((state) => {
+        const nextSelected =
+          livePatients.find((p) => p.id === state.selectedPatientId)?.id ||
+          (livePatients.length > 0 ? livePatients[0].id : '');
+        return {
+          patients: livePatients || [],
+          selectedPatientId: nextSelected,
+        };
+      });
+    } catch (e: any) {
+      console.warn('[PATIENT API] fetchLivePatients fallback:', e?.message || e);
+    }
+  },
+
+  fetchLiveTodayDoses: async (patientId?: string) => {
+    const targetId = patientId || get().selectedPatientId;
+    if (!targetId) return;
+    try {
+      const liveDoses = await DoseService.getTodayDoses(targetId);
+      set({ todayDoses: liveDoses || [] });
+    } catch (e: any) {
+      console.warn('[DOSE API] fetchLiveTodayDoses fallback:', e?.message || e);
+    }
+  },
+
+  fetchLiveMedicines: async (patientId?: string) => {
+    const targetId = patientId || get().selectedPatientId;
+    if (!targetId) return;
+    try {
+      const liveMeds = await MedicineService.getMedicines(targetId);
+      set((state) => ({
+        medicines: [
+          ...state.medicines.filter((m) => m.patientId !== targetId),
+          ...(liveMeds || []),
+        ],
+      }));
+    } catch (e: any) {
+      console.warn('[MEDICINE API] fetchLiveMedicines fallback:', e?.message || e);
+    }
+  },
+
+  fetchLiveCaretakers: async (patientId?: string) => {
+    const targetId = patientId || get().selectedPatientId;
+    if (!targetId) return;
+    try {
+      const liveCaretakers = await PatientService.getCaretakers(targetId);
+      set((state) => ({
+        caretakers: {
+          ...state.caretakers,
+          [targetId]: liveCaretakers || [],
+        },
+      }));
+    } catch (e: any) {
+      console.warn('[CARETAKER API] fetchLiveCaretakers fallback:', e?.message || e);
+    }
+  },
+
+  bootstrapData: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const livePatients = await PatientService.getPatients();
+      const currentSelected = get().selectedPatientId;
+      const targetPatientId =
+        livePatients.find((p) => p.id === currentSelected)?.id ||
+        (livePatients.length > 0 ? livePatients[0].id : '');
+
+      set({
+        patients: livePatients || [],
+        selectedPatientId: targetPatientId,
+        isBootstrapped: true,
+      });
+
+      if (targetPatientId) {
+        await Promise.allSettled([
+          get().fetchLiveTodayDoses(targetPatientId),
+          get().fetchLiveMedicines(targetPatientId),
+          get().fetchLiveCaretakers(targetPatientId),
+        ]);
+      }
+    } catch (err: any) {
+      console.warn('[STORE] bootstrapData error:', err?.message || err);
+      set({ error: err?.message || 'Failed to sync with server', isBootstrapped: true });
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+}));

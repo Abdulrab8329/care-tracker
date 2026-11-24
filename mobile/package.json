@@ -3,17 +3,21 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "android": "react-native run-android",
-    "ios": "react-native run-ios",
+    "android": "react-native run-android --port 8082",
+    "ios": "react-native run-ios --port 8082",
     "lint": "eslint .",
-    "start": "react-native start",
+    "start": "react-native start --port 8082",
     "test": "jest"
   },
   "dependencies": {
+    "@react-native/new-app-screen": "0.88.1",
+    "axios": "^1.21.1",
+    "lucide-react-native": "^1.75.0",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "@react-native/new-app-screen": "0.88.1",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-image-picker": "^8.3.0",
+    "react-native-safe-area-context": "^5.5.2",
+    "react-native-svg": "^15.16.1"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

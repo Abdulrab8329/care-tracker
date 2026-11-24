@@ -1,0 +1,108 @@
+import React, { useState, useEffect } from 'react';
+import { View, StyleSheet, StatusBar } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuthStore } from '../store/useAuthStore';
+import { usePatientStore } from '../store/usePatientStore';
+import { usePatientManagement } from '../hooks/usePatientManagement';
+import { PhoneLoginScreen } from '../screens/auth/PhoneLoginScreen';
+import { OtpVerificationScreen } from '../screens/auth/OtpVerificationScreen';
+import { InvitationLoginScreen } from '../screens/auth/InvitationLoginScreen';
+import { OnboardingScreen } from '../screens/auth/OnboardingScreen';
+import { TodayScreen } from '../screens/today/TodayScreen';
+import { MedicinesScreen } from '../screens/medicines/MedicinesScreen';
+import { FamilyScreen } from '../screens/family/FamilyScreen';
+import { HistoryScreen } from '../screens/history/HistoryScreen';
+import { AlarmHealthScreen } from '../screens/health/AlarmHealthScreen';
+import { TopPatientBar } from '../components/navigation/TopPatientBar';
+import { BottomTabBar, MainTabType } from '../components/navigation/BottomTabBar';
+import { PatientFormModal } from '../components/patient/PatientFormModal';
+import { colors } from '../theme/colors';
+
+export function RootNavigator() {
+  const insets = useSafeAreaInsets();
+  const currentStep = useAuthStore((s) => s.currentStep);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const bootstrapData = usePatientStore((s) => s.bootstrapData);
+  const [currentTab, setCurrentTab] = useState<MainTabType>('today');
+  const [isAddPatientModalVisible, setIsAddPatientModalVisible] = useState(false);
+
+  const todayDoses = usePatientStore((s) => s.todayDoses);
+  const { createPatient } = usePatientManagement();
+
+  useEffect(() => {
+    if (isAuthenticated || currentStep === 'authenticated') {
+      bootstrapData();
+    }
+  }, [isAuthenticated, currentStep, bootstrapData]);
+
+  // Calculate total due doses across all patients for the tab badge
+  const dueCount = todayDoses.filter((d) => d.status === 'due').length;
+
+  // Unauthenticated Flow
+  if (currentStep === 'phone') {
+    return <PhoneLoginScreen />;
+  }
+
+  if (currentStep === 'invite') {
+    return <InvitationLoginScreen />;
+  }
+
+  if (currentStep === 'otp') {
+    return <OtpVerificationScreen />;
+  }
+
+  if (currentStep === 'onboarding') {
+    return <OnboardingScreen />;
+  }
+
+  // Authenticated Main Tabs Flow
+  return (
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      <StatusBar barStyle="dark-content" />
+
+      {/* Top Patient Switcher Bar (Visible on Today, Medicines, Family, History) */}
+      {currentTab !== 'spike' && (
+        <TopPatientBar
+          onAddPatientPress={() => setIsAddPatientModalVisible(true)}
+        />
+      )}
+
+      {/* Main Tab Screen Content */}
+      <View style={styles.screenContainer}>
+        {currentTab === 'today' && <TodayScreen />}
+        {currentTab === 'medicines' && <MedicinesScreen />}
+        {currentTab === 'family' && <FamilyScreen />}
+        {currentTab === 'history' && <HistoryScreen />}
+        {currentTab === 'spike' && <AlarmHealthScreen />}
+      </View>
+
+      {/* Bottom Tab Bar with Inset Protection */}
+      <BottomTabBar
+        currentTab={currentTab}
+        onTabChange={(tab) => setCurrentTab(tab)}
+        dueCount={dueCount}
+      />
+
+      {/* Quick Add Patient Modal accessible from top bar */}
+      <PatientFormModal
+        visible={isAddPatientModalVisible}
+        onClose={() => setIsAddPatientModalVisible(false)}
+        onSave={async (data) => {
+          const created = await createPatient(data);
+          return !!created;
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.surface,
+  },
+  screenContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+});

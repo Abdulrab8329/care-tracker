@@ -1,0 +1,246 @@
+import {
+  NativeModules,
+  NativeEventEmitter,
+  Platform,
+  PermissionsAndroid,
+  EmitterSubscription,
+} from 'react-native';
+
+const { AlarmBridgeModule } = NativeModules;
+
+if (!AlarmBridgeModule && Platform.OS === 'android') {
+  console.warn(
+    'AlarmBridgeModule is not linked or unavailable. An APK recompile with "npx react-native run-android --port 8083" is required.'
+  );
+}
+
+const alarmEventEmitter = AlarmBridgeModule
+  ? new NativeEventEmitter(AlarmBridgeModule)
+  : null;
+
+export interface AlarmItem {
+  id: string;
+  notificationId?: number;
+  patientId: string;
+  patientName: string;
+  patientColor: string;
+  title: string;
+  body: string;
+  timestampMs: number;
+  medicinesJson?: string;
+}
+
+export interface AlarmEventPayload {
+  alarmId: string;
+  notificationId: number;
+  patientId: string;
+  patientName?: string;
+  timestamp?: number;
+  snoozeTimestamp?: number;
+}
+
+export type AlarmEventType =
+  | 'onAlarmFired'
+  | 'onAlarmActionTaken'
+  | 'onAlarmActionSkip'
+  | 'onAlarmActionSnooze';
+
+/**
+ * Deterministic integer notification ID generator from patientId and scheduled time string (YYYYMMDDHHmm).
+ * Guarantees that rescheduling the same time slot for the same patient overwrites the notification instead of duplicating.
+ */
+export function generateDeterministicNotificationId(
+  patientId: string,
+  scheduledTimeKey: string
+): number {
+  const combined = `${patientId}_${scheduledTimeKey}`;
+  let hash = 0;
+  for (let i = 0; i < combined.length; i++) {
+    const char = combined.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0; // Convert to 32bit integer
+  }
+  // Ensure positive integer within safe Android notification ID range
+  return Math.abs(hash) % 2147483647;
+}
+
+export const NativeAlarmService = {
+  /**
+   * Check whether the native Kotlin AlarmBridgeModule is compiled into the running APK.
+   */
+  isNativeModuleAvailable(): boolean {
+    return Platform.OS === 'android' && !!AlarmBridgeModule;
+  },
+
+  /**
+   * Schedule an exact native Android alarm that rings even in Doze / background.
+   */
+  async scheduleAlarm(alarm: AlarmItem): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) {
+      console.error('Cannot schedule: AlarmBridgeModule is not linked in this APK.');
+      return false;
+    }
+
+    const notificationId =
+      alarm.notificationId ??
+      generateDeterministicNotificationId(
+        alarm.patientId,
+        new Date(alarm.timestampMs).toISOString().slice(0, 16)
+      );
+
+    return AlarmBridgeModule.scheduleAlarm({
+      ...alarm,
+      notificationId,
+    });
+  },
+
+  /**
+   * Immediately trigger an instant test alarm (sounds ringtone, vibrates, shows notification).
+   */
+  async triggerInstantAlarm(alarm?: Partial<AlarmItem>): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) {
+      console.error('Cannot trigger instant alarm: AlarmBridgeModule is not linked in this APK.');
+      return false;
+    }
+
+    const payload = {
+      id: alarm?.id ?? `instant_${Date.now()}`,
+      notificationId: alarm?.notificationId ?? (Date.now() % 100000),
+      patientId: alarm?.patientId ?? 'patient_kamala',
+      patientName: alarm?.patientName ?? 'Kamala (Mother)',
+      patientColor: alarm?.patientColor ?? '#FF7A59',
+      title: alarm?.title ?? 'Kamala (Mother) — Medicine Reminder',
+      body: alarm?.body ?? 'Take 1 Metformin 500mg, 1 Amlodipine 5mg (After Food)',
+      medicinesJson: alarm?.medicinesJson ?? JSON.stringify([
+        { name: 'Metformin', dose: '500mg' },
+        { name: 'Amlodipine', dose: '5mg' },
+      ]),
+    };
+
+    return AlarmBridgeModule.triggerInstantAlarm(payload);
+  },
+
+  /**
+   * Stop currently playing alarm ringtone sound.
+   */
+  async stopAlarmSound(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.stopAlarmSound();
+  },
+
+  /**
+   * Cancel an existing alarm by ID and notification ID.
+   */
+  async cancelAlarm(
+    alarmId: string,
+    notificationId: number
+  ): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.cancelAlarm(alarmId, notificationId);
+  },
+
+  /**
+   * Get all currently scheduled active alarms stored in native storage.
+   */
+  async getScheduledAlarms(): Promise<AlarmItem[]> {
+    if (!this.isNativeModuleAvailable()) return [];
+    return AlarmBridgeModule.getScheduledAlarms();
+  },
+
+  /**
+   * Clear all active alarms.
+   */
+  async clearAllAlarms(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.clearAllAlarms();
+  },
+
+  /**
+   * Check if POST_NOTIFICATIONS permission is granted (Android 13+).
+   */
+  async checkNotificationPermission(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.checkNotificationPermission();
+  },
+
+  /**
+   * Request POST_NOTIFICATIONS runtime permission dialog on Android 13+.
+   */
+  async requestNotificationPermission(): Promise<boolean> {
+    if (Platform.OS !== 'android') return true;
+
+    // For Android 13+ (API 33+)
+    if (Platform.Version >= 33) {
+      try {
+        const result = await PermissionsAndroid.request(
+          'android.permission.POST_NOTIFICATIONS' as any,
+          {
+            title: 'CareTracker Medicine Alarms',
+            message:
+              'CareTracker requires notification permissions to sound medicine alarms and display action buttons.',
+            buttonPositive: 'Allow',
+            buttonNegative: 'Deny',
+          }
+        );
+        return result === PermissionsAndroid.RESULTS.GRANTED;
+      } catch (e) {
+        console.warn('Failed to request POST_NOTIFICATIONS:', e);
+        return false;
+      }
+    }
+    return true;
+  },
+
+  /**
+   * Open app notification settings in Android system settings.
+   */
+  async openNotificationSettings(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.openNotificationSettings();
+  },
+
+  /**
+   * Check if SCHEDULE_EXACT_ALARM permission is granted (Android 12+).
+   */
+  async checkExactAlarmPermission(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.checkExactAlarmPermission();
+  },
+
+  /**
+   * Open system settings to request exact alarm permission if revoked.
+   */
+  async requestExactAlarmPermission(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.requestExactAlarmPermission();
+  },
+
+  /**
+   * Check if battery optimization is disabled for this app.
+   */
+  async checkBatteryOptimization(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.checkBatteryOptimization();
+  },
+
+  /**
+   * Request user to disable battery optimization.
+   */
+  async requestIgnoreBatteryOptimization(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable()) return false;
+    return AlarmBridgeModule.requestIgnoreBatteryOptimization();
+  },
+
+  /**
+   * Subscribe to native alarm events (onAlarmFired, onAlarmActionTaken, onAlarmActionSkip, onAlarmActionSnooze).
+   */
+  addEventListener(
+    eventType: AlarmEventType,
+    listener: (payload: AlarmEventPayload) => void
+  ): EmitterSubscription | null {
+    if (!alarmEventEmitter) return null;
+    return alarmEventEmitter.addListener(eventType, (data: any) =>
+      listener(data as AlarmEventPayload)
+    );
+  },
+};

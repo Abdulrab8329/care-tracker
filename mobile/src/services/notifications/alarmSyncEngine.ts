@@ -1,0 +1,106 @@
+import { Patient } from '../../types/patient';
+import { DoseEvent } from '../../types/dose';
+import {
+  NativeAlarmService,
+  AlarmItem,
+  generateDeterministicNotificationId,
+} from './nativeAlarmService';
+import { groupDosesByTime } from '../../utils/doseGrouping';
+
+export interface AlarmSyncResult {
+  totalScheduled: number;
+  patientsSynced: string[];
+  alarms: AlarmItem[];
+}
+
+export const AlarmSyncEngine = {
+  /**
+   * Syncs today's pending/due doses to Android's AlarmManager for all patients
+   * who have 'alarmsEnabledOnThisDevice' active on this phone.
+   */
+  async syncTodayAlarmsToNative(
+    patients: Patient[],
+    todayDoses: DoseEvent[]
+  ): Promise<AlarmSyncResult> {
+    if (!NativeAlarmService.isNativeModuleAvailable()) {
+      return { totalScheduled: 0, patientsSynced: [], alarms: [] };
+    }
+
+    const eligiblePatients = patients.filter((p) => p.alarmsEnabledOnThisDevice);
+    const scheduledAlarms: AlarmItem[] = [];
+    const now = Date.now();
+
+    for (const patient of eligiblePatients) {
+      const patientDoses = todayDoses.filter(
+        (d) =>
+          d.patientId === patient.id &&
+          (d.status === 'due' || d.status === 'upcoming')
+      );
+
+      const groups = groupDosesByTime(patientDoses);
+
+      for (const group of groups) {
+        const scheduledTimeMs = new Date(group.scheduledAt).getTime();
+
+        // If time already passed by more than 15 minutes, skip scheduling past alarm
+        if (scheduledTimeMs < now - 15 * 60 * 1000) {
+          continue;
+        }
+
+        const medSummary = group.doses
+          .map((d) => `${d.medicineName} (${d.doseQuantity || d.strengthText})`)
+          .join(', ');
+
+        const foodInstructions = Array.from(
+          new Set(
+            group.doses
+              .filter((d) => d.foodInstruction && d.foodInstruction !== 'none')
+              .map((d) => `${d.foodInstruction.toUpperCase()} FOOD`)
+          )
+        ).join(', ');
+
+        const body = foodInstructions
+          ? `Take ${medSummary} — ${foodInstructions}`
+          : `Take ${medSummary}`;
+
+        const alarmKey = `${patient.id}_${group.scheduledTime.replace(/[^a-zA-Z0-9]/g, '')}`;
+        const notificationId = generateDeterministicNotificationId(
+          patient.id,
+          group.scheduledTime
+        );
+
+        const alarmItem: AlarmItem = {
+          id: `alarm_${alarmKey}`,
+          notificationId,
+          patientId: patient.id,
+          patientName: patient.name,
+          patientColor: patient.colour || '#2563EB',
+          title: `${patient.name} — Medicine Reminder`,
+          body,
+          timestampMs: scheduledTimeMs,
+          medicinesJson: JSON.stringify(
+            group.doses.map((d) => ({
+              id: d.id,
+              name: d.medicineName,
+              dose: d.doseQuantity || d.strengthText,
+              food: d.foodInstruction,
+            }))
+          ),
+        };
+
+        try {
+          await NativeAlarmService.scheduleAlarm(alarmItem);
+          scheduledAlarms.push(alarmItem);
+        } catch (e) {
+          console.warn('Failed to schedule native alarm item:', e);
+        }
+      }
+    }
+
+    return {
+      totalScheduled: scheduledAlarms.length,
+      patientsSynced: eligiblePatients.map((p) => p.name),
+      alarms: scheduledAlarms,
+    };
+  },
+};

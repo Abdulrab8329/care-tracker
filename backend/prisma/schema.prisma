@@ -1,0 +1,329 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// =========================================================================
+// ENUMS
+// =========================================================================
+
+enum CaretakerRelation {
+  SELF
+  MOTHER
+  FATHER
+  SPOUSE
+  CHILD
+  SIBLING
+  CAREGIVER
+  OTHER
+}
+
+enum CaretakerStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum MedicineType {
+  TABLET
+  CAPSULE
+  SYRUP
+  DROPS
+  INJECTION
+  INHALER
+  OTHER
+}
+
+enum FoodInstruction {
+  NONE
+  BEFORE
+  AFTER
+  WITH
+}
+
+enum RecurrenceType {
+  DAILY
+  WEEKDAYS
+  EVERY_N_DAYS
+  SPECIFIC_WEEKDAYS
+}
+
+enum DoseStatus {
+  UPCOMING
+  DUE
+  TAKEN
+  SKIPPED
+  MISSED
+  CANCELLED
+}
+
+enum ScheduleStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum MedicineStatus {
+  ACTIVE
+  DISCONTINUED
+}
+
+// =========================================================================
+// USER & AUTHENTICATION
+// =========================================================================
+
+model User {
+  id                String              @id @default(uuid())
+  phoneE164         String              @unique @map("phone_e164")
+  name              String?
+  isPhoneVerified   Boolean             @default(false) @map("is_phone_verified")
+  phoneVerifiedAt   DateTime?           @map("phone_verified_at")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  lastLoginAt       DateTime?           @map("last_login_at")
+  deletedAt         DateTime?           @map("deleted_at")
+
+  caretakers        PatientCaretaker[]
+  refreshTokens     RefreshToken[]
+  markedDoses       DoseEvent[]         @relation("DoseMarkedByUser")
+  createdPatients   Patient[]           @relation("PatientCreator")
+  issuedInvitations PatientInvitation[]  @relation("InviterUser")
+  redeemedInvites   PatientInvitation[]  @relation("RedeemedByUser")
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+model OtpCode {
+  id          String    @id @default(uuid())
+  phoneE164   String    @map("phone_e164")
+  codeHash    String    @map("code_hash")
+  expiresAt   DateTime  @map("expires_at")
+  attempts    Int       @default(0)
+  consumedAt  DateTime? @map("consumed_at")
+  ipAddress   String?   @map("ip_address")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([phoneE164, createdAt])
+  @@map("otp_codes")
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  tokenHash   String    @unique @map("token_hash")
+  familyId    String    @map("family_id") // Session family identifier (not unique)
+  deviceId    String?   @map("device_id")
+  isRevoked   Boolean   @default(false) @map("is_revoked")
+  expiresAt   DateTime  @map("expires_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// =========================================================================
+// PATIENTS & CARETAKERS
+// =========================================================================
+
+model Patient {
+  id              String                @id @default(uuid())
+  name            String
+  birthYear       Int?                  @map("birth_year")
+  colour          String                @default("#2563EB")
+  timezone        String                @default("Asia/Kolkata")
+  createdByUserId String                @map("created_by_user_id")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  deletedAt       DateTime?             @map("deleted_at")
+
+  createdByUser   User                  @relation("PatientCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  caretakers      PatientCaretaker[]
+  invitations     PatientInvitation[]
+  deviceAlarms    DevicePatientAlarm[]
+  medicines       Medicine[]
+  doseEvents      DoseEvent[]
+  auditLogs       AuditLog[]
+
+  @@map("patients")
+}
+
+model PatientInvitation {
+  id               String            @id @default(uuid())
+  patientId        String            @map("patient_id")
+  inviterUserId    String            @map("inviter_user_id")
+  inviteCodeHash   String            @unique @map("invite_code_hash")
+  invitedPhone     String?           @map("invited_phone_e164")
+  relation         CaretakerRelation @default(OTHER)
+  status           InvitationStatus  @default(PENDING)
+  expiresAt        DateTime          @map("expires_at")
+  acceptedByUserId String?           @map("accepted_by_user_id")
+  acceptedAt       DateTime?         @map("accepted_at")
+  failedAttempts   Int               @default(0) @map("failed_attempts")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  inviterUser      User              @relation("InviterUser", fields: [inviterUserId], references: [id], onDelete: Restrict)
+  acceptedByUser   User?             @relation("RedeemedByUser", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, status])
+  @@index([inviterUserId])
+  @@index([invitedPhone, status])
+  @@index([expiresAt])
+  @@map("patient_invitations")
+}
+
+model PatientCaretaker {
+  id            String            @id @default(uuid())
+  patientId     String            @map("patient_id")
+  userId        String?           @map("user_id") // Nullable while invitation is PENDING
+  invitedPhone  String?           @map("invited_phone_e164")
+  relation      CaretakerRelation @default(OTHER)
+  status        CaretakerStatus   @default(PENDING)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  patient       Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  user          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, status])
+  @@index([invitedPhone, status])
+  @@index([userId, status])
+  @@map("patient_caretakers")
+}
+
+// Dedicated Device Alarm Preferences (Completely independent per phone & patient)
+model DevicePatientAlarm {
+  id            String   @id @default(uuid())
+  deviceId      String   @map("device_id")
+  patientId     String   @map("patient_id")
+  alarmsEnabled Boolean  @default(true) @map("alarms_enabled")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([deviceId, patientId])
+  @@map("device_patient_alarms")
+}
+
+// =========================================================================
+// MEDICINES & SCHEDULES (VERSIONED)
+// =========================================================================
+
+model Medicine {
+  id              String          @id @default(uuid())
+  patientId       String          @map("patient_id")
+  name            String
+  type            MedicineType    @default(TABLET)
+  strengthText    String          @map("strength_text")
+  foodInstruction FoodInstruction @default(NONE) @map("food_instruction")
+  prescribedBy    String?         @map("prescribed_by")
+  clinicName      String?         @map("clinic_name")
+  notes           String?
+  status          MedicineStatus  @default(ACTIVE)
+  discontinuedAt  DateTime?       @map("discontinued_at")
+  imageUrl        String?         @map("image_url")
+  imagePublicId   String?         @map("image_public_id")
+  imageFormat     String?         @map("image_format")
+  imageSizeBytes  Int?            @map("image_size_bytes")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  patient         Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  schedules       Schedule[]
+  doseEvents      DoseEvent[]
+
+  @@unique([id, patientId])
+  @@index([patientId, status])
+  @@map("medicines")
+}
+
+model Schedule {
+  id               String          @id @default(uuid())
+  medicineId       String          @map("medicine_id")
+  status           ScheduleStatus  @default(ACTIVE)
+  recurrenceType   RecurrenceType  @map("recurrence_type")
+  intervalDays     Int?            @map("interval_days")
+  selectedWeekdays Int[]           @map("selected_weekdays") // 0=Sunday..6=Saturday
+  timeOfDay        String          @map("time_of_day") // Strict "HH:mm" format
+  doseAmount       String          @default("1 dose") @map("dose_amount")
+  slotLabel        String?         @map("slot_label") // "Morning", "Night"
+  startDate        DateTime        @map("start_date") @db.Date // Calendar date in patient's timezone
+  endDate          DateTime?       @map("end_date") @db.Date
+  anchorDate       DateTime?       @map("anchor_date") @db.Date
+  archivedAt       DateTime?       @map("archived_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  medicine         Medicine        @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  doseEvents       DoseEvent[]
+
+  @@unique([id, medicineId])
+  @@index([medicineId, status])
+  @@map("schedules")
+}
+
+// =========================================================================
+// DOSE EVENTS & AUDIT LOGS
+// =========================================================================
+
+model DoseEvent {
+  id                       String      @id @default(uuid())
+  patientId                String      @map("patient_id")
+  medicineId               String      @map("medicine_id")
+  scheduleId               String      @map("schedule_id")
+  scheduledAt              DateTime    @map("scheduled_at") // UTC Timestamp
+  status                   DoseStatus  @default(UPCOMING)
+  isLate                   Boolean     @default(false) @map("is_late")
+  snoozedUntil             DateTime?   @map("snoozed_until")
+  actedAt                  DateTime?   @map("acted_at")
+  markedByUserId           String?     @map("marked_by_user_id")
+  markedByNameSnapshot     String?     @map("marked_by_name_snapshot")
+  medicineNameSnapshot     String      @map("medicine_name_snapshot")
+  medicineStrengthSnapshot String      @map("medicine_strength_snapshot")
+  doseSnapshot             String      @map("dose_snapshot")
+  foodSnapshot             String?     @map("food_snapshot")
+  note                     String?
+  createdAt                DateTime    @default(now()) @map("created_at")
+
+  patient                  Patient     @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  medicine                 Medicine    @relation(fields: [medicineId, patientId], references: [id, patientId], onDelete: Restrict)
+  schedule                 Schedule    @relation(fields: [scheduleId, medicineId], references: [id, medicineId], onDelete: Restrict)
+  markedByUser             User?       @relation("DoseMarkedByUser", fields: [markedByUserId], references: [id], onDelete: SetNull)
+
+  // Enforces zero-duplicate occurrences
+  @@unique([scheduleId, scheduledAt])
+  @@index([patientId, scheduledAt])
+  @@index([markedByUserId])
+  @@map("dose_events")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  patientId  String?  @map("patient_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  patient    Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, createdAt])
+  @@map("audit_logs")
+}

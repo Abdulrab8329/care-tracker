@@ -3,8 +3,13 @@ import { TokenStorage } from './tokenStorage';
 
 export interface UserProfile {
   id: string;
-  phoneE164: string;
+  email?: string | null;
+  authProvider?: 'GOOGLE' | 'PHONE_OTP';
+  avatarUrl?: string | null;
+  phoneE164?: string | null;
   name: string | null;
+  isPhoneVerified?: boolean;
+  phoneVerifiedAt?: string | null;
   lastLoginAt?: string | null;
   createdAt: string;
 }
@@ -16,6 +21,7 @@ export interface AuthVerifyResult {
     refreshToken: string;
     expiresIn: number;
   };
+  isNewUser?: boolean;
 }
 
 export const AuthService = {
@@ -45,6 +51,27 @@ export const AuthService = {
   },
 
   /**
+   * Authenticate with a Google / Firebase ID token
+   */
+  async loginWithGoogle(
+    idToken: string,
+    deviceId?: string,
+    fcmToken?: string
+  ): Promise<AuthVerifyResult> {
+    const response = await apiClient.post('/auth/google', {
+      idToken,
+      deviceId,
+      fcmToken,
+    });
+
+    const data: AuthVerifyResult = response.data?.data;
+    if (data?.tokens) {
+      TokenStorage.setTokens(data.tokens.accessToken, data.tokens.refreshToken);
+    }
+    return data;
+  },
+
+  /**
    * Fetch authenticated user profile
    */
   async getMe(): Promise<UserProfile> {
@@ -53,10 +80,20 @@ export const AuthService = {
   },
 
   /**
-   * Update authenticated user's name
+   * Update authenticated user's name and/or optional unverified contact phone
    */
-  async updateProfile(name: string): Promise<UserProfile> {
-    const response = await apiClient.patch('/auth/profile', { name: name.trim() });
+  async updateProfile(
+    payload: string | { name?: string; phoneE164?: string | null }
+  ): Promise<UserProfile> {
+    const body =
+      typeof payload === 'string'
+        ? { name: payload.trim() }
+        : {
+            ...(payload.name !== undefined ? { name: payload.name.trim() } : {}),
+            ...(payload.phoneE164 !== undefined ? { phoneE164: payload.phoneE164 } : {}),
+          };
+
+    const response = await apiClient.patch('/users/me', body);
     return response.data?.data;
   },
 

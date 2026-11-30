@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HeartPulse, Info, ArrowRight, KeyRound } from 'lucide-react-native';
+import { HeartPulse, KeyRound, ShieldCheck, ArrowRight } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { AppButton } from '../../components/common/AppButton';
 import { AppInput } from '../../components/common/AppInput';
@@ -21,10 +21,23 @@ import { spacing, borderRadius } from '../../theme/spacing';
 
 export function PhoneLoginScreen() {
   const insets = useSafeAreaInsets();
-  const [phone, setPhone] = useState('9876543210');
+  const [phone, setPhone] = useState('');
+  const [showPhoneFallback, setShowPhoneFallback] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const loginWithGoogle = useAuthStore((s) => s.loginWithGoogle);
   const requestOtp = useAuthStore((s) => s.requestOtp);
   const setStep = useAuthStore((s) => s.setStep);
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setGoogleLoading(true);
+    const result = await loginWithGoogle();
+    setGoogleLoading(false);
+    if (!result.success && result.error) {
+      setError(result.error);
+    }
+  };
 
   const handleContinue = () => {
     const cleanPhone = phone.replace(/\D/g, '');
@@ -70,32 +83,26 @@ export function PhoneLoginScreen() {
 
             {/* Login Card */}
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Sign In with Mobile</Text>
+              <Text style={styles.cardTitle}>Sign In to CareTracker</Text>
               <Text style={styles.cardSub}>
-                We will send a 6-digit verification code to your phone.
+                One-tap sign in with your Google Account — no OTP codes needed.
               </Text>
 
-              <AppInput
-                label="Mobile Number"
-                prefix="+91"
-                placeholder="Enter 10-digit number"
-                keyboardType="phone-pad"
-                maxLength={10}
-                value={phone}
-                onChangeText={(text) => {
-                  setPhone(text);
-                  if (error) setError('');
-                }}
-                error={error}
-              />
+              <TouchableOpacity
+                style={[styles.googleBtn, googleLoading && styles.googleBtnDisabled]}
+                activeOpacity={0.85}
+                onPress={handleGoogleSignIn}
+                disabled={googleLoading}
+              >
+                <View style={styles.googleBadge}>
+                  <Text style={styles.googleBadgeText}>G</Text>
+                </View>
+                <Text style={styles.googleBtnText}>
+                  {googleLoading ? 'Signing in...' : 'Continue with Google'}
+                </Text>
+              </TouchableOpacity>
 
-              <AppButton
-                title="Get Verification OTP"
-                icon={<ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />}
-                onPress={handleContinue}
-                size="lg"
-                style={styles.btn}
-              />
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
               {/* Divider & Invitation Code Option */}
               <View style={styles.dividerRow}>
@@ -113,10 +120,45 @@ export function PhoneLoginScreen() {
                 <Text style={styles.inviteCodeBtnText}>I Have an Invitation Code</Text>
               </TouchableOpacity>
 
+              <TouchableOpacity
+                style={styles.phoneToggleBtn}
+                activeOpacity={0.75}
+                onPress={() => setShowPhoneFallback((prev) => !prev)}
+              >
+                <Text style={styles.phoneToggleText}>
+                  {showPhoneFallback ? 'Hide Phone OTP Login' : 'Use Phone Number instead'}
+                </Text>
+              </TouchableOpacity>
+
+              {showPhoneFallback && (
+                <View style={styles.phoneFallbackBox}>
+                  <AppInput
+                    label="Mobile Number"
+                    prefix="+91"
+                    placeholder="Enter 10-digit number"
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                    value={phone}
+                    onChangeText={(text) => {
+                      setPhone(text);
+                      if (error) setError('');
+                    }}
+                  />
+
+                  <AppButton
+                    title="Get Verification OTP"
+                    icon={<ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />}
+                    onPress={handleContinue}
+                    size="lg"
+                    style={styles.btn}
+                  />
+                </View>
+              )}
+
               <View style={styles.mockBanner}>
-                <Info size={15} color={colors.primaryDark} strokeWidth={2} style={styles.mockIcon} />
+                <ShieldCheck size={15} color={colors.primaryDark} strokeWidth={2} style={styles.mockIcon} />
                 <Text style={styles.mockText}>
-                  <Text style={styles.mockBold}>Mock Mode Active:</Text> Pre-filled with test number. Any number works!
+                  <Text style={styles.mockBold}>Instant & Private:</Text> Your family medicine schedules stay synced securely across devices.
                 </Text>
               </View>
             </View>
@@ -206,6 +248,68 @@ const styles = StyleSheet.create({
   },
   btn: {
     marginTop: spacing.sm,
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: borderRadius.lg,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  googleBtnDisabled: {
+    opacity: 0.6,
+  },
+  googleBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  googleBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  errorText: {
+    marginTop: spacing.sm,
+    fontSize: 12,
+    color: '#DC2626',
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  phoneToggleBtn: {
+    marginTop: spacing.md,
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  phoneToggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    textDecorationLine: 'underline',
+  },
+  phoneFallbackBox: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.cardBorder,
   },
   dividerRow: {
     flexDirection: 'row',

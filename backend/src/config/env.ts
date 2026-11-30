@@ -31,6 +31,9 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().default('dencwqk4p'),
   CLOUDINARY_API_KEY: z.string().default('663315732599689'),
   CLOUDINARY_API_SECRET: z.string().default('gRaORuS6BYdIZxoRmcGAtuO4owY'),
+  FIREBASE_PROJECT_ID: z.string().optional(),
+  FIREBASE_CLIENT_EMAIL: z.string().optional(),
+  FIREBASE_PRIVATE_KEY: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

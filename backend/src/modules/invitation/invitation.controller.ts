@@ -85,7 +85,7 @@ export class InvitationController {
     const input = acceptInvitationSchema.parse(req.body);
     const result = await invitationService.acceptInvitation(
       req.user!.userId,
-      req.user!.phoneE164,
+      req.user!.phoneE164 ?? '',
       input
     );
 

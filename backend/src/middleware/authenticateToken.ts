@@ -26,7 +26,7 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET) as JwtUserPayload;
 
-    if (!decoded.userId || !decoded.phoneE164) {
+    if (!decoded.userId) {
       res.status(401).json({
         error: {
           code: 'INVALID_TOKEN_PAYLOAD',
@@ -39,7 +39,8 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
 
     req.user = {
       userId: decoded.userId,
-      phoneE164: decoded.phoneE164,
+      phoneE164: decoded.phoneE164 ?? null,
+      email: decoded.email ?? null,
     };
 
     next();

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { authService } from './auth.service';
 import {
+  googleLoginSchema,
   logoutSchema,
   refreshTokenSchema,
   requestOtpSchema,
@@ -23,6 +24,16 @@ export class AuthController {
   async verifyOtp(req: Request, res: Response): Promise<void> {
     const input = verifyOtpSchema.parse(req.body);
     const result = await authService.verifyOtp(input.phoneE164, input.code, input.deviceId);
+
+    res.status(200).json({
+      data: result,
+      correlationId: req.correlationId,
+    });
+  }
+
+  async googleLogin(req: Request, res: Response): Promise<void> {
+    const input = googleLoginSchema.parse(req.body);
+    const result = await authService.loginWithGoogle(input.idToken, input.deviceId, input.fcmToken);
 
     res.status(200).json({
       data: result,
@@ -61,7 +72,7 @@ export class AuthController {
 
   async updateProfile(req: Request, res: Response): Promise<void> {
     const input = updateProfileSchema.parse(req.body);
-    const user = await authService.updateProfile(req.user!.userId, input.name);
+    const user = await authService.updateProfile(req.user!.userId, input);
 
     res.status(200).json({
       data: user,

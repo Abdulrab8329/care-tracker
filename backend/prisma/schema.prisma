@@ -78,16 +78,26 @@ enum MedicineStatus {
   DISCONTINUED
 }
 
+enum AuthProvider {
+  GOOGLE
+  PHONE_OTP
+}
+
 // =========================================================================
 // USER & AUTHENTICATION
 // =========================================================================
 
 model User {
   id                String              @id @default(uuid())
-  phoneE164         String              @unique @map("phone_e164")
+  email             String?             @unique @map("email")
+  authProvider      AuthProvider        @default(GOOGLE) @map("auth_provider")
+  googleId          String?             @unique @map("google_id")
+  avatarUrl         String?             @map("avatar_url")
+  phoneE164         String?             @unique @map("phone_e164")
   name              String?
   isPhoneVerified   Boolean             @default(false) @map("is_phone_verified")
   phoneVerifiedAt   DateTime?           @map("phone_verified_at")
+  fcmTokens         String[]            @default([]) @map("fcm_tokens")
   createdAt         DateTime            @default(now()) @map("created_at")
   lastLoginAt       DateTime?           @map("last_login_at")
   deletedAt         DateTime?           @map("deleted_at")

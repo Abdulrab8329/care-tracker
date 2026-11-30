@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 export interface JwtUserPayload {
   userId: string;
-  phoneE164: string;
+  phoneE164?: string | null;
+  email?: string | null;
 }
 
 export interface AuthTokens {
@@ -48,11 +49,34 @@ export const logoutSchema = z.object({
   refreshToken: z.string().min(1, 'Refresh token is required'),
 });
 
-export const updateProfileSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(100, 'Name must not exceed 100 characters'),
+export const updateProfileSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Name is required')
+      .max(100, 'Name must not exceed 100 characters')
+      .optional(),
+    phoneE164: z
+      .string()
+      .trim()
+      .regex(E164_REGEX, 'Phone number must be a valid E.164 formatted number (e.g. +919876543210)')
+      .nullable()
+      .optional(),
+  })
+  .refine((data) => data.name !== undefined || data.phoneE164 !== undefined, {
+    message: 'At least one field (name or phoneE164) must be provided',
+  });
+
+export const googleLoginSchema = z.object({
+  idToken: z.string().min(1, 'Google ID token is required'),
+  deviceId: z.string().trim().optional(),
+  fcmToken: z.string().trim().optional(),
 });
 
 export type RequestOtpInput = z.infer<typeof requestOtpSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 export type LogoutInput = z.infer<typeof logoutSchema>;
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;

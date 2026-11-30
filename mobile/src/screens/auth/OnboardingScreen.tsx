@@ -17,9 +17,24 @@ import { spacing, borderRadius } from '../../theme/spacing';
 
 export function OnboardingScreen() {
   const insets = useSafeAreaInsets();
+  const authUser = useAuthStore((s) => s.user);
   const [selectedOption, setSelectedOption] = useState<'self' | 'family' | 'both'>('both');
-  const [userName, setUserName] = useState('');
+  const [userName, setUserName] = useState(authUser?.name || '');
+  const [contactPhone, setContactPhone] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const completeOnboarding = useAuthStore((s) => s.completeOnboarding);
+
+  const handleFinish = (skipPhone: boolean) => {
+    if (!skipPhone && contactPhone.trim()) {
+      const digits = contactPhone.replace(/\D/g, '');
+      if (digits.length < 10) {
+        setPhoneError('Enter a valid 10-digit mobile number or tap Skip');
+        return;
+      }
+    }
+    setPhoneError('');
+    completeOnboarding(selectedOption, userName, skipPhone ? undefined : contactPhone);
+  };
 
   const options: {
     key: 'self' | 'family' | 'both';
@@ -121,7 +136,7 @@ export function OnboardingScreen() {
           })}
         </View>
 
-        {/* Caretaker Name Input */}
+        {/* Caretaker Name & Optional Contact Phone */}
         <View style={styles.nameSection}>
           <AppInput
             label="Your Name (Caretaker)"
@@ -130,16 +145,40 @@ export function OnboardingScreen() {
             onChangeText={setUserName}
             autoCapitalize="words"
           />
+
+          <AppInput
+            label="Contact Mobile Number (Optional — No OTP)"
+            prefix="+91"
+            placeholder="10-digit number for family calls"
+            keyboardType="phone-pad"
+            maxLength={10}
+            value={contactPhone}
+            onChangeText={(text) => {
+              setContactPhone(text);
+              if (phoneError) setPhoneError('');
+            }}
+            error={phoneError}
+          />
         </View>
 
         {/* Submit */}
         <AppButton
           title="Get Started"
           icon={<ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />}
-          onPress={() => completeOnboarding(selectedOption, userName)}
+          onPress={() => handleFinish(false)}
           size="lg"
           style={styles.submitBtn}
         />
+
+        {!contactPhone.trim() && (
+          <TouchableOpacity
+            style={styles.skipPhoneBtn}
+            activeOpacity={0.75}
+            onPress={() => handleFinish(true)}
+          >
+            <Text style={styles.skipPhoneText}>Skip phone for now</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </View>
   );
@@ -259,5 +298,16 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     marginTop: spacing.sm,
+  },
+  skipPhoneBtn: {
+    marginTop: spacing.md,
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  skipPhoneText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    textDecorationLine: 'underline',
   },
 });

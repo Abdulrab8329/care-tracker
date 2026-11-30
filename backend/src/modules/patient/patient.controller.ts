@@ -90,7 +90,7 @@ export class PatientController {
     const result = await patientService.acceptInvitation(
       input.invitationId,
       req.user!.userId,
-      req.user!.phoneE164
+      req.user!.phoneE164 ?? ''
     );
 
     res.status(200).json({

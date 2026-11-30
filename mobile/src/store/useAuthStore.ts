@@ -4,6 +4,7 @@ import { AuthService } from '../services/api/authService';
 import { InvitationService } from '../services/api/invitationService';
 import { TokenStorage } from '../services/api/tokenStorage';
 import { PersistentStorage } from '../services/storage/persistentStorage';
+import { signInWithGoogle, signOutFromGoogle } from '../services/auth/googleAuth';
 
 interface AuthState {
   user: User | null;
@@ -15,11 +16,12 @@ interface AuthState {
   // Actions
   initAuth: () => Promise<void>;
   setStep: (step: AuthStep) => void;
+  loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
   requestOtp: (phone: string) => Promise<void>;
   verifyOtp: (code: string) => Promise<boolean>;
   registerWithInvite: (code: string, name: string, phone: string) => Promise<{ success: boolean; error?: string }>;
   resendOtp: () => Promise<void>;
-  completeOnboarding: (setupType: 'self' | 'family' | 'both', userName?: string) => void;
+  completeOnboarding: (setupType: 'self' | 'family' | 'both', userName?: string, contactPhone?: string) => void;
   updateProfile: (name: string) => Promise<boolean>;
   logout: () => Promise<void>;
 }
@@ -51,6 +53,49 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
 
   setStep: (step: AuthStep) => {
     set({ currentStep: step });
+  },
+
+  loginWithGoogle: async () => {
+    try {
+      const { idToken } = await signInWithGoogle();
+      const result = await AuthService.loginWithGoogle(idToken, 'mobile-app-device-1');
+
+      if (result?.user) {
+        const loggedInUser: User = {
+          id: result.user.id,
+          email: result.user.email,
+          authProvider: result.user.authProvider,
+          avatarUrl: result.user.avatarUrl,
+          phone: result.user.phoneE164,
+          name: result.user.name || undefined,
+          isPhoneVerified: result.user.isPhoneVerified,
+          phoneVerifiedAt: result.user.phoneVerifiedAt,
+          createdAt: result.user.createdAt,
+        };
+
+        PersistentStorage.setItem('auth_user', JSON.stringify(loggedInUser)).catch(() => {});
+
+        const needsOnboarding = Boolean(result.isNewUser || !loggedInUser.phone);
+        set({
+          user: loggedInUser,
+          isAuthenticated: !needsOnboarding,
+          currentStep: needsOnboarding ? 'onboarding' : 'authenticated',
+        });
+
+        return { success: true };
+      }
+
+      return { success: false, error: 'Google login failed. Please try again.' };
+    } catch (err: any) {
+      if (err?.code === 'SIGN_IN_CANCELLED') {
+        return { success: false, error: 'Google Sign-In was cancelled.' };
+      }
+      const msg =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        'Unable to sign in with Google right now.';
+      return { success: false, error: msg };
+    }
   },
 
   registerWithInvite: async (code: string, name: string, phone: string) => {
@@ -159,20 +204,30 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
     }
   },
 
-  completeOnboarding: (_setupType: 'self' | 'family' | 'both', userName?: string) => {
+  completeOnboarding: (_setupType: 'self' | 'family' | 'both', userName?: string, contactPhone?: string) => {
     const phone = get().pendingPhone || '';
     const currentUser = get().user;
     const finalName = userName?.trim() || currentUser?.name || 'User';
 
-    if (userName?.trim()) {
-      AuthService.updateProfile(userName.trim()).catch((e) =>
-        console.warn('[AUTH] Onboarding name save error:', e)
-      );
+    let normalizedContactPhone: string | undefined;
+    if (contactPhone?.trim()) {
+      const digits = contactPhone.trim().replace(/\s+/g, '');
+      normalizedContactPhone = digits.startsWith('+') ? digits : `+91${digits}`;
+    }
+
+    if (userName?.trim() || normalizedContactPhone) {
+      AuthService.updateProfile({
+        ...(userName?.trim() ? { name: userName.trim() } : {}),
+        ...(normalizedContactPhone ? { phoneE164: normalizedContactPhone } : {}),
+      }).catch((e) => console.warn('[AUTH] Onboarding profile save error:', e));
     }
 
     const finalUser: User = {
       id: currentUser?.id || `usr_${Date.now()}`,
-      phone: currentUser?.phone || phone,
+      email: currentUser?.email,
+      authProvider: currentUser?.authProvider,
+      avatarUrl: currentUser?.avatarUrl,
+      phone: normalizedContactPhone || currentUser?.phone || phone || null,
       name: finalName,
       createdAt: currentUser?.createdAt || new Date().toISOString(),
     };
@@ -217,6 +272,7 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
   logout: async () => {
     try {
       await AuthService.logout();
+      await signOutFromGoogle();
     } catch (e) {
       console.warn('[AUTH] Logout API error:', e);
     } finally {

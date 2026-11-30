@@ -46,6 +46,11 @@ router.post(
 );
 
 router.post(
+  '/google',
+  asyncHandler((req, res) => authController.googleLogin(req, res))
+);
+
+router.post(
   '/register-with-invite',
   inviteRateLimiter,
   asyncHandler((req, res) => authController.registerWithInvite(req, res))

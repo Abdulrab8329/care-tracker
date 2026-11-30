@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "233098438290",
+    "project_id": "caretracker-5db33",
+    "storage_bucket": "caretracker-5db33.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:233098438290:android:ed0afaa3bab19cea41e84b",
+        "android_client_info": {
+          "package_name": "com.caretrackermobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "233098438290-1id68nqilm5kqte4lon5qheu3j2bdfdv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.caretrackermobile",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
+        },
+        {
+          "client_id": "233098438290-jugqq9h7dhrv2ok6onsci67l6h6r2agv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAN6zGZm_2XpT44RgTwqyeH3IvV4_1ia_4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "233098438290-jugqq9h7dhrv2ok6onsci67l6h6r2agv.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

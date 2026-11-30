@@ -10,6 +10,10 @@
     "test": "jest"
   },
   "dependencies": {
+    "@notifee/react-native": "^9.1.8",
+    "@react-native-firebase/app": "^27.2.0",
+    "@react-native-firebase/messaging": "^27.2.0",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native/new-app-screen": "0.88.1",
     "axios": "^1.21.1",
     "lucide-react-native": "^1.75.0",

@@ -7,6 +7,9 @@ import { requestLogger } from './middleware/requestLogger';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler';
 import { healthRouter } from './routes/health';
 import { authRoutes } from './modules/auth/auth.routes';
+import { authController } from './modules/auth/auth.controller';
+import { authenticateToken } from './middleware/authenticateToken';
+import { asyncHandler } from './middleware/asyncHandler';
 import { patientRoutes } from './modules/patient/patient.routes';
 import {
   directMedicinesRouter,
@@ -63,6 +66,11 @@ export function createApp(): Express {
   app.use('/health', healthRouter);
   app.use('/v1', healthRouter);
   app.use('/v1/auth', authRoutes);
+  app.patch(
+    '/v1/users/me',
+    authenticateToken,
+    asyncHandler((req, res) => authController.updateProfile(req, res))
+  );
   app.use('/v1/patients', patientRoutes);
   app.use('/v1/patients/:patientId/medicines', patientMedicinesRouter);
   app.use('/v1/medicines', directMedicinesRouter);

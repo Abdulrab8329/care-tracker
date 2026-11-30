@@ -1,10 +1,13 @@
 import crypto from 'crypto';
+import axios from 'axios';
 import jwt from 'jsonwebtoken';
-import { CaretakerRelation, CaretakerStatus, InvitationStatus } from '@prisma/client';
+import { getAuth } from 'firebase-admin/auth';
+import { AuthProvider, CaretakerRelation, CaretakerStatus, InvitationStatus } from '@prisma/client';
 import { env } from '../../config/env';
+import { firebaseAdmin } from '../../config/firebase';
 import { logger } from '../../config/logger';
 import { prisma } from '../../prisma/client';
-import { AuthTokens, IOtpProvider, JwtUserPayload } from './auth.types';
+import { AuthTokens, IOtpProvider, JwtUserPayload, UpdateProfileInput } from './auth.types';
 import { defaultOtpProvider } from './otpProvider';
 import { normalizeInvitationCode, hashInvitationCode } from '../../utils/invitationCrypto';
 import { RegisterWithInviteInput } from '../invitation/invitation.schema';
@@ -87,7 +90,7 @@ export class AuthService {
   ): Promise<{
     user: {
       id: string;
-      phoneE164: string;
+      phoneE164: string | null;
       name: string | null;
       isPhoneVerified: boolean;
       phoneVerifiedAt: Date | null;
@@ -261,6 +264,7 @@ export class AuthService {
     const accessToken = this.generateAccessToken({
       userId: tokenRecord.userId,
       phoneE164: tokenRecord.user.phoneE164,
+      email: tokenRecord.user.email,
     });
 
     return {
@@ -292,6 +296,177 @@ export class AuthService {
   }
 
   /**
+   * Verify Google/Firebase ID token, upsert user, and issue JWT session tokens
+   */
+  async loginWithGoogle(
+    idToken: string,
+    deviceId?: string,
+    fcmToken?: string
+  ): Promise<{
+    user: {
+      id: string;
+      email: string | null;
+      authProvider: AuthProvider;
+      avatarUrl: string | null;
+      phoneE164: string | null;
+      name: string | null;
+      isPhoneVerified: boolean;
+      phoneVerifiedAt: Date | null;
+    };
+    tokens: AuthTokens;
+    isNewUser: boolean;
+  }> {
+    let googleId: string;
+    let email: string | undefined;
+    let name: string | undefined;
+    let avatarUrl: string | undefined;
+
+    // 1. Try Firebase Admin ID token verification first, then fallback to Google OAuth2 tokeninfo
+    let verifiedViaFirebase = false;
+    if (firebaseAdmin) {
+      try {
+        const decoded = await getAuth(firebaseAdmin).verifyIdToken(idToken);
+        googleId = decoded.firebase?.identities?.['google.com']?.[0] || decoded.uid;
+        email = decoded.email;
+        name = decoded.name;
+        avatarUrl = decoded.picture;
+        verifiedViaFirebase = true;
+      } catch {
+        // Fallback below for raw Google Sign-In OAuth2 idTokens
+      }
+    }
+
+    if (!verifiedViaFirebase) {
+      try {
+        const { data } = await axios.get('https://oauth2.googleapis.com/tokeninfo', {
+          params: { id_token: idToken },
+          timeout: 8000,
+        });
+
+        const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
+        const expectedAudience =
+          process.env.GOOGLE_WEB_CLIENT_ID ||
+          '233098438290-jugqq9h7dhrv2ok6onsci67l6h6r2agv.apps.googleusercontent.com';
+
+        if (!validIssuers.includes(data.iss) || data.aud !== expectedAudience) {
+          throw new AppError(401, 'Invalid Google token audience or issuer', 'INVALID_GOOGLE_TOKEN');
+        }
+
+        if (data.email_verified !== 'true' && data.email_verified !== true) {
+          throw new AppError(401, 'Google email is not verified', 'UNVERIFIED_GOOGLE_EMAIL');
+        }
+
+        googleId = data.sub;
+        email = data.email;
+        name = data.name;
+        avatarUrl = data.picture;
+      } catch (err: any) {
+        if (err instanceof AppError) throw err;
+        logger.warn({ err: err?.message }, 'Google ID token verification failed');
+        throw new AppError(401, 'Invalid or expired Google ID token', 'INVALID_GOOGLE_TOKEN');
+      }
+    }
+
+    if (!email) {
+      throw new AppError(400, 'Google account did not provide an email address', 'EMAIL_REQUIRED');
+    }
+
+    const now = new Date();
+    const existingUser = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [{ googleId: googleId! }, { email }],
+      },
+    });
+
+    const isNewUser = !existingUser;
+
+    let user;
+    if (existingUser) {
+      const nextFcmTokens =
+        fcmToken && !existingUser.fcmTokens.includes(fcmToken)
+          ? [...existingUser.fcmTokens, fcmToken]
+          : existingUser.fcmTokens;
+
+      user = await prisma.user.update({
+        where: { id: existingUser.id },
+        data: {
+          googleId: googleId!,
+          email,
+          authProvider: AuthProvider.GOOGLE,
+          avatarUrl: avatarUrl || existingUser.avatarUrl,
+          name: existingUser.name || name || null,
+          fcmTokens: nextFcmTokens,
+          lastLoginAt: now,
+        },
+        select: {
+          id: true,
+          email: true,
+          authProvider: true,
+          avatarUrl: true,
+          phoneE164: true,
+          name: true,
+          isPhoneVerified: true,
+          phoneVerifiedAt: true,
+        },
+      });
+    } else {
+      user = await prisma.user.create({
+        data: {
+          email,
+          googleId: googleId!,
+          authProvider: AuthProvider.GOOGLE,
+          avatarUrl: avatarUrl || null,
+          name: name || null,
+          fcmTokens: fcmToken ? [fcmToken] : [],
+          lastLoginAt: now,
+        },
+        select: {
+          id: true,
+          email: true,
+          authProvider: true,
+          avatarUrl: true,
+          phoneE164: true,
+          name: true,
+          isPhoneVerified: true,
+          phoneVerifiedAt: true,
+        },
+      });
+    }
+
+    const familyId = crypto.randomUUID();
+    const rawRefreshToken = crypto.randomBytes(40).toString('hex');
+    const refreshHash = this.hashToken(rawRefreshToken);
+    const refreshExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+    await prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: refreshHash,
+        familyId,
+        deviceId: deviceId || null,
+        expiresAt: refreshExpiresAt,
+      },
+    });
+
+    const accessToken = this.generateAccessToken({
+      userId: user.id,
+      phoneE164: user.phoneE164,
+      email: user.email,
+    });
+
+    return {
+      user,
+      tokens: {
+        accessToken,
+        refreshToken: rawRefreshToken,
+        expiresIn: 900,
+      },
+      isNewUser,
+    };
+  }
+
+  /**
    * Fetch authenticated user profile
    */
   async getMe(userId: string) {
@@ -299,6 +474,9 @@ export class AuthService {
       where: { id: userId, deletedAt: null },
       select: {
         id: true,
+        email: true,
+        authProvider: true,
+        avatarUrl: true,
         phoneE164: true,
         name: true,
         isPhoneVerified: true,
@@ -316,14 +494,40 @@ export class AuthService {
   }
 
   /**
-   * Update authenticated user's name
+   * Update authenticated user's name and/or optional unverified contact phone
    */
-  async updateProfile(userId: string, name: string) {
+  async updateProfile(userId: string, input: UpdateProfileInput) {
+    const data: { name?: string; phoneE164?: string | null; isPhoneVerified?: boolean } = {};
+
+    if (input.name !== undefined) {
+      data.name = input.name.trim();
+    }
+
+    if (input.phoneE164 !== undefined) {
+      if (input.phoneE164) {
+        const conflict = await prisma.user.findFirst({
+          where: {
+            phoneE164: input.phoneE164,
+            id: { not: userId },
+            deletedAt: null,
+          },
+        });
+        if (conflict) {
+          throw new AppError(409, 'This phone number is already linked to another account', 'PHONE_IN_USE');
+        }
+      }
+      data.phoneE164 = input.phoneE164;
+      data.isPhoneVerified = false;
+    }
+
     const user = await prisma.user.update({
       where: { id: userId },
-      data: { name: name.trim() },
+      data,
       select: {
         id: true,
+        email: true,
+        authProvider: true,
+        avatarUrl: true,
         phoneE164: true,
         name: true,
         isPhoneVerified: true,
@@ -344,7 +548,7 @@ export class AuthService {
   async registerWithInvite(input: RegisterWithInviteInput): Promise<{
     user: {
       id: string;
-      phoneE164: string;
+      phoneE164: string | null;
       name: string | null;
       isPhoneVerified: boolean;
       phoneVerifiedAt: Date | null;

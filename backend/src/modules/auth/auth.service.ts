@@ -275,9 +275,9 @@ export class AuthService {
   }
 
   /**
-   * Revoke current session family on logout
+   * Revoke current session family on logout and optionally remove device FCM token
    */
-  async logout(rawRefreshToken: string): Promise<{ message: string }> {
+  async logout(rawRefreshToken: string, fcmToken?: string): Promise<{ message: string }> {
     const tokenHash = this.hashToken(rawRefreshToken);
 
     const tokenRecord = await prisma.refreshToken.findUnique({
@@ -290,9 +290,68 @@ export class AuthService {
         where: { familyId: tokenRecord.familyId },
         data: { isRevoked: true },
       });
+
+      if (fcmToken?.trim()) {
+        await this.removeFcmToken(tokenRecord.userId, fcmToken.trim());
+      }
     }
 
     return { message: 'Logged out successfully' };
+  }
+
+  /**
+   * Register a device FCM token for push notifications
+   */
+  async registerFcmToken(userId: string, fcmToken: string): Promise<{ fcmTokens: string[] }> {
+    const trimmed = fcmToken.trim();
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { fcmTokens: true },
+    });
+
+    if (!user) {
+      throw new AppError(404, 'User not found', 'USER_NOT_FOUND');
+    }
+
+    if (user.fcmTokens.includes(trimmed)) {
+      return { fcmTokens: user.fcmTokens };
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { fcmTokens: [...user.fcmTokens, trimmed] },
+      select: { fcmTokens: true },
+    });
+
+    return { fcmTokens: updated.fcmTokens };
+  }
+
+  /**
+   * Remove a device FCM token (e.g. on logout or account switch)
+   */
+  async removeFcmToken(userId: string, fcmToken: string): Promise<{ fcmTokens: string[] }> {
+    const trimmed = fcmToken.trim();
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { fcmTokens: true },
+    });
+
+    if (!user) {
+      return { fcmTokens: [] };
+    }
+
+    const filtered = user.fcmTokens.filter((t) => t !== trimmed);
+    if (filtered.length === user.fcmTokens.length) {
+      return { fcmTokens: user.fcmTokens };
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { fcmTokens: filtered },
+      select: { fcmTokens: true },
+    });
+
+    return { fcmTokens: updated.fcmTokens };
   }
 
   /**

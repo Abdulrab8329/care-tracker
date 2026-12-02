@@ -18,12 +18,28 @@ import {
   RefreshCw,
   Smartphone,
   Users,
+  MapPin,
 } from 'lucide-react-native';
 import { usePatientStore } from '../../store/usePatientStore';
 import { NativeAlarmService } from '../../services/notifications/nativeAlarmService';
 import { AlarmSyncEngine } from '../../services/notifications/alarmSyncEngine';
+import {
+  AlarmSoundKey,
+  getPreferredAlarmSound,
+  setPreferredAlarmSound,
+} from '../../services/notifications/notifeeAlarmService';
+import {
+  checkGeofenceArrivalAndNotify,
+  DEFAULT_RADIUS_METERS,
+  getSavedPlaces,
+  requestLocationPermissions,
+  SavedPlace,
+  SavedPlaceId,
+  savePlace,
+} from '../../services/location/geofenceService';
 import { Card } from '../../components/common/Card';
 import { AppButton } from '../../components/common/AppButton';
+import { AppInput } from '../../components/common/AppInput';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
 
@@ -40,36 +56,39 @@ const OEM_GUIDES: Record<
     ],
   },
   xiaomi: {
-    name: 'Xiaomi / Redmi / POCO',
+    name: 'Xiaomi (MIUI / HyperOS)',
     steps: [
       'Open Settings → Apps → Manage Apps → CareTracker.',
-      'Enable "Autostart".',
+      'Enable "Autostart / Background Autostart".',
       'Tap Battery Saver → Select "No Restrictions".',
-      'In Recent Apps screen, long-press CareTracker and tap the Padlock icon.',
+      'Open Other Permissions → Enable "Display pop-up windows while running in the background".',
     ],
   },
   oppo: {
-    name: 'Oppo / Realme',
+    name: 'Oppo / Realme (ColorOS)',
     steps: [
       'Open Settings → App Management → CareTracker.',
       'Tap Battery Usage → Turn on "Allow background activity" & "Allow auto-launch".',
+      'Enable "Display over other apps / Pop-up windows" in App Permissions.',
       'Go to Battery → More Settings → Sleep standby optimization → Turn Off for CareTracker.',
     ],
   },
   vivo: {
-    name: 'Vivo / iQOO',
+    name: 'Vivo / iQOO (FuntouchOS)',
     steps: [
       'Open Settings → Battery → Background power consumption management.',
       'Find CareTracker and choose "High background power consumption".',
       'In iManager → App manager → Autostart manager → Allow CareTracker.',
+      'Enable "Display pop-up windows while running in the background" in App Permissions.',
     ],
   },
   oneplus: {
-    name: 'OnePlus',
+    name: 'OnePlus (OxygenOS)',
     steps: [
       'Open Settings → Apps → App management → CareTracker → Battery.',
       'Turn on "Allow background activity" and "Allow auto-launch".',
       'Settings → Battery → Advanced settings → Optimize battery use → CareTracker → "Don\'t optimize".',
+      'Allow background pop-up windows in App Info → Permissions.',
     ],
   },
 };
@@ -86,9 +105,20 @@ export function AlarmHealthScreen() {
   );
   const [exactAlarmGranted, setExactAlarmGranted] = useState<boolean | null>(null);
   const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
-  const [selectedOem, setSelectedOem] = useState<string>('samsung');
+  const [selectedOem, setSelectedOem] = useState<string>('xiaomi');
   const [syncStatusText, setSyncStatusText] = useState<string | null>(null);
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
+  const [soundKey, setSoundKey] = useState<AlarmSoundKey>('caretracker_alarm');
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
+  const [placeType, setPlaceType] = useState<SavedPlaceId>('home');
+  const [placeLat, setPlaceLat] = useState('12.9716');
+  const [placeLng, setPlaceLng] = useState('77.5946');
+  const [geofenceStatus, setGeofenceStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    getPreferredAlarmSound().then(setSoundKey).catch(() => {});
+    getSavedPlaces().then(setSavedPlaces).catch(() => {});
+  }, []);
 
   // Check system permissions on mount
   const checkDiagnostics = useCallback(async () => {
@@ -442,6 +472,136 @@ export function AlarmHealthScreen() {
               <Text style={styles.oemStepText}>{step}</Text>
             </View>
           ))}
+          <TouchableOpacity
+            style={styles.oemActionBtn}
+            onPress={handleRequestBatteryWhitelist}
+          >
+            <Battery size={14} color={colors.primary} />
+            <Text style={styles.oemActionBtnText}>
+              Open Android Battery Whitelist Prompt
+            </Text>
+          </TouchableOpacity>
+        </Card>
+      </View>
+
+      {/* SECTION 3B: SAVED PLACES (GEOFENCING REMINDERS) */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeaderRow}>
+          <MapPin size={16} color={colors.primary} />
+          <Text style={styles.sectionHeading}>
+            SAVED PLACES (GEOFENCE REMINDERS)
+          </Text>
+        </View>
+
+        <Card style={styles.oemGuideCard}>
+          <Text style={styles.testCardTitle}>Home & Clinic Arrival Alerts</Text>
+          <Text style={styles.testCardDesc}>
+            Save your Home (150m radius) or Clinic (200m radius) to trigger a
+            reminder when arriving with pending medicines.
+          </Text>
+
+          <View style={styles.placeToggleRow}>
+            {(['home', 'clinic'] as SavedPlaceId[]).map((id) => (
+              <TouchableOpacity
+                key={id}
+                style={[
+                  styles.oemTab,
+                  placeType === id && styles.oemTabSelected,
+                ]}
+                onPress={() => setPlaceType(id)}
+              >
+                <Text
+                  style={[
+                    styles.oemTabText,
+                    placeType === id && styles.oemTabTextSelected,
+                  ]}
+                >
+                  {id === 'home' ? 'Home (150m)' : 'Clinic (200m)'}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <View style={styles.coordsRow}>
+            <View style={styles.coordInput}>
+              <AppInput
+                label="Latitude"
+                value={placeLat}
+                onChangeText={setPlaceLat}
+                keyboardType="numeric"
+              />
+            </View>
+            <View style={styles.coordInput}>
+              <AppInput
+                label="Longitude"
+                value={placeLng}
+                onChangeText={setPlaceLng}
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+
+          <View style={styles.testButtonsRow}>
+            <View style={styles.testBtnWrapper}>
+              <AppButton
+                title="Save Place"
+                size="md"
+                onPress={async () => {
+                  const perms = await requestLocationPermissions();
+                  const lat = parseFloat(placeLat);
+                  const lng = parseFloat(placeLng);
+                  if (Number.isNaN(lat) || Number.isNaN(lng)) {
+                    setGeofenceStatus('Enter valid latitude and longitude.');
+                    return;
+                  }
+                  const updated = await savePlace({
+                    id: placeType,
+                    label: placeType === 'home' ? 'Home' : 'Clinic / Hospital',
+                    latitude: lat,
+                    longitude: lng,
+                    radiusMeters: DEFAULT_RADIUS_METERS[placeType],
+                  });
+                  setSavedPlaces(updated);
+                  setGeofenceStatus(
+                    `Saved ${placeType} (${DEFAULT_RADIUS_METERS[placeType]}m). Location permission: ${perms.fineGranted ? 'Granted' : 'Denied'}.`
+                  );
+                }}
+              />
+            </View>
+            <TouchableOpacity
+              style={styles.stopBtn}
+              onPress={async () => {
+                const lat = parseFloat(placeLat);
+                const lng = parseFloat(placeLng);
+                if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+                const matched = await checkGeofenceArrivalAndNotify(
+                  lat,
+                  lng,
+                  todayDoses,
+                  true
+                );
+                setGeofenceStatus(
+                  matched
+                    ? `Triggered arrival alert for ${matched.label}.`
+                    : 'No pending doses or outside saved radius.'
+                );
+              }}
+            >
+              <Text style={styles.stopBtnText}>Test Arrival</Text>
+            </TouchableOpacity>
+          </View>
+
+          {savedPlaces.length > 0 && (
+            <Text style={styles.savedPlacesSummary}>
+              Saved: {savedPlaces.map((p) => `${p.label} (${p.radiusMeters}m)`).join(', ')}
+            </Text>
+          )}
+          {geofenceStatus && (
+            <View style={styles.syncNotice}>
+              <CheckCircle2 size={14} color={colors.statusTaken} />
+              <Text style={styles.syncNoticeText}>{geofenceStatus}</Text>
+            </View>
+          )}
         </Card>
       </View>
 
@@ -453,11 +613,41 @@ export function AlarmHealthScreen() {
         </View>
 
         <Card style={styles.testCard}>
-          <Text style={styles.testCardTitle}>Hardware Ring & Vibration Test</Text>
+          <Text style={styles.testCardTitle}>Alarm Ringtone & Hardware Test</Text>
           <Text style={styles.testCardDesc}>
-            Fires an immediate 10-second test alarm using the Android ringtone
-            service and full-screen notification to verify device sound.
+            Choose your default alarm sound and verify Notifee ringtone &
+            vibration output.
           </Text>
+
+          <View style={styles.placeToggleRow}>
+            {(
+              [
+                { key: 'caretracker_alarm', label: 'Default Chime' },
+                { key: 'loud_siren', label: 'Loud Siren' },
+              ] as { key: AlarmSoundKey; label: string }[]
+            ).map((opt) => (
+              <TouchableOpacity
+                key={opt.key}
+                style={[
+                  styles.oemTab,
+                  soundKey === opt.key && styles.oemTabSelected,
+                ]}
+                onPress={async () => {
+                  setSoundKey(opt.key);
+                  await setPreferredAlarmSound(opt.key);
+                }}
+              >
+                <Text
+                  style={[
+                    styles.oemTabText,
+                    soundKey === opt.key && styles.oemTabTextSelected,
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
           <View style={styles.testButtonsRow}>
             <View style={styles.testBtnWrapper}>
@@ -809,5 +999,38 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#166534',
+  },
+  oemActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingVertical: 10,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight,
+  },
+  oemActionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  placeToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: spacing.sm,
+  },
+  coordsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  coordInput: {
+    flex: 1,
+  },
+  savedPlacesSummary: {
+    marginTop: spacing.sm,
+    fontSize: 12,
+    color: colors.textSecondary,
+    fontWeight: '600',
   },
 });

@@ -5,6 +5,10 @@ import {
   AlarmItem,
   generateDeterministicNotificationId,
 } from './nativeAlarmService';
+import {
+  clearLegacyKotlinAlarmsOnce,
+  schedulePatientDoseAlarms,
+} from './notifeeAlarmService';
 import { groupDosesByTime } from '../../utils/doseGrouping';
 
 export interface AlarmSyncResult {
@@ -15,16 +19,14 @@ export interface AlarmSyncResult {
 
 export const AlarmSyncEngine = {
   /**
-   * Syncs today's pending/due doses to Android's AlarmManager for all patients
-   * who have 'alarmsEnabledOnThisDevice' active on this phone.
+   * Syncs today's pending/due doses via @notifee/react-native (single alarm engine)
+   * for all patients who have 'alarmsEnabledOnThisDevice' active on this phone.
    */
   async syncTodayAlarmsToNative(
     patients: Patient[],
     todayDoses: DoseEvent[]
   ): Promise<AlarmSyncResult> {
-    if (!NativeAlarmService.isNativeModuleAvailable()) {
-      return { totalScheduled: 0, patientsSynced: [], alarms: [] };
-    }
+    await clearLegacyKotlinAlarmsOnce(() => NativeAlarmService.clearAllAlarms());
 
     const eligiblePatients = patients.filter((p) => p.alarmsEnabledOnThisDevice);
     const scheduledAlarms: AlarmItem[] = [];
@@ -68,6 +70,7 @@ export const AlarmSyncEngine = {
           patient.id,
           group.scheduledTime
         );
+        const imageUrl = group.doses.find((d) => d.imageUrl)?.imageUrl || undefined;
 
         const alarmItem: AlarmItem = {
           id: `alarm_${alarmKey}`,
@@ -89,10 +92,21 @@ export const AlarmSyncEngine = {
         };
 
         try {
-          await NativeAlarmService.scheduleAlarm(alarmItem);
+          await schedulePatientDoseAlarms({
+            alarmId: alarmItem.id,
+            patientId: alarmItem.patientId,
+            patientName: alarmItem.patientName,
+            patientColor: alarmItem.patientColor,
+            title: alarmItem.title,
+            body: alarmItem.body,
+            preReminderBody: body,
+            timestampMs: scheduledTimeMs,
+            doseIds: group.doses.map((d) => d.id),
+            imageUrl,
+          });
           scheduledAlarms.push(alarmItem);
         } catch (e) {
-          console.warn('Failed to schedule native alarm item:', e);
+          console.warn('Failed to schedule Notifee alarm item:', e);
         }
       }
     }

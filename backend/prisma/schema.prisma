@@ -307,6 +307,8 @@ model DoseEvent {
   doseSnapshot             String      @map("dose_snapshot")
   foodSnapshot             String?     @map("food_snapshot")
   note                     String?
+  missedAlertSent          Boolean     @default(false) @map("missed_alert_sent")
+  missedAlertSentAt        DateTime?   @map("missed_alert_sent_at")
   createdAt                DateTime    @default(now()) @map("created_at")
 
   patient                  Patient     @relation(fields: [patientId], references: [id], onDelete: Restrict)
@@ -317,6 +319,7 @@ model DoseEvent {
   // Enforces zero-duplicate occurrences
   @@unique([scheduleId, scheduledAt])
   @@index([patientId, scheduledAt])
+  @@index([status, scheduledAt, missedAlertSent])
   @@index([markedByUserId])
   @@map("dose_events")
 }

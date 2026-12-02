@@ -16,6 +16,16 @@ import { AlarmHealthScreen } from '../screens/health/AlarmHealthScreen';
 import { TopPatientBar } from '../components/navigation/TopPatientBar';
 import { BottomTabBar, MainTabType } from '../components/navigation/BottomTabBar';
 import { PatientFormModal } from '../components/patient/PatientFormModal';
+import notifee from '@notifee/react-native';
+import {
+  registerFcmForegroundListener,
+  subscribeFcmTokenRefresh,
+  syncFcmToken,
+} from '../services/notifications/fcmService';
+import {
+  flushOfflineDoseActions,
+  handleNotifeeActionEvent,
+} from '../services/notifications/alarmActionHandler';
 import { colors } from '../theme/colors';
 
 export function RootNavigator() {
@@ -38,7 +48,20 @@ export function RootNavigator() {
   useEffect(() => {
     if (isAuthenticated || currentStep === 'authenticated') {
       bootstrapData();
+      flushOfflineDoseActions().catch(() => {});
+      syncFcmToken().catch(() => {});
+      const unsubscribeRefresh = subscribeFcmTokenRefresh();
+      const unsubscribeForeground = registerFcmForegroundListener();
+      const unsubscribeNotifee = notifee.onForegroundEvent((event) => {
+        handleNotifeeActionEvent(event).catch(() => {});
+      });
+      return () => {
+        unsubscribeRefresh();
+        unsubscribeForeground();
+        unsubscribeNotifee();
+      };
     }
+    return undefined;
   }, [isAuthenticated, currentStep, bootstrapData]);
 
   // Calculate total due doses across all patients for the tab badge

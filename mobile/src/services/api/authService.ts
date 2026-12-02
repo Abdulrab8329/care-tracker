@@ -98,13 +98,29 @@ export const AuthService = {
   },
 
   /**
+   * Register device FCM token for push notifications
+   */
+  async registerFcmToken(fcmToken: string): Promise<void> {
+    await apiClient.post('/users/fcm-token', { fcmToken });
+  },
+
+  /**
+   * Remove device FCM token from backend
+   */
+  async removeFcmToken(fcmToken: string): Promise<void> {
+    await apiClient.delete('/users/fcm-token', { data: { fcmToken } });
+  },
+
+  /**
    * Log out of current device session
    */
-  async logout(): Promise<void> {
+  async logout(fcmToken?: string): Promise<void> {
     const refreshToken = TokenStorage.getRefreshToken();
     try {
       if (refreshToken) {
-        await apiClient.post('/auth/logout', { refreshToken });
+        await apiClient.post('/auth/logout', { refreshToken, fcmToken });
+      } else if (fcmToken) {
+        await apiClient.delete('/users/fcm-token', { data: { fcmToken } });
       }
     } finally {
       TokenStorage.clearTokens();

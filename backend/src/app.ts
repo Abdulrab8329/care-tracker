@@ -19,6 +19,7 @@ import {
   directDosesRouter,
   patientDosesRouter,
 } from './modules/dose/dose.routes';
+import { checkMissedDosesHandler } from './modules/dose/doseCron.controller';
 import {
   directInvitationsRouter,
   patientInvitationsRouter,
@@ -71,11 +72,23 @@ export function createApp(): Express {
     authenticateToken,
     asyncHandler((req, res) => authController.updateProfile(req, res))
   );
+  app.post(
+    '/v1/users/fcm-token',
+    authenticateToken,
+    asyncHandler((req, res) => authController.registerFcmToken(req, res))
+  );
+  app.delete(
+    '/v1/users/fcm-token',
+    authenticateToken,
+    asyncHandler((req, res) => authController.removeFcmToken(req, res))
+  );
   app.use('/v1/patients', patientRoutes);
   app.use('/v1/patients/:patientId/medicines', patientMedicinesRouter);
   app.use('/v1/medicines', directMedicinesRouter);
   app.use('/v1/patients/:patientId/doses', patientDosesRouter);
   app.use('/v1/doses', directDosesRouter);
+  app.get('/v1/cron/check-missed-doses', asyncHandler(checkMissedDosesHandler));
+  app.post('/v1/cron/check-missed-doses', asyncHandler(checkMissedDosesHandler));
   app.use('/v1/invitations', directInvitationsRouter);
   app.use('/v1/patients/:id/invitations', patientInvitationsRouter);
 

@@ -172,11 +172,12 @@ export const MedicineService = {
     const existingSchedule = existingMedicine.schedules[0];
     if (existingSchedule && data.timings?.[0]) {
       const firstTiming = data.timings[0];
+      const existingTiming = existingSchedule.timings?.[0];
       const hasTimingChanged =
-        existingSchedule.timeOfDay !== firstTiming.time &&
+        existingTiming?.time !== firstTiming.time &&
         existingSchedule.timesOfDay?.[0] !== firstTiming.time;
       const hasDoseChanged =
-        existingSchedule.doseAmount !== firstTiming.dosageQuantity;
+        existingTiming?.dosageQuantity !== firstTiming.dosageQuantity;
       const hasRecurrenceChanged =
         existingSchedule.recurrenceType !== data.recurrenceType;
 

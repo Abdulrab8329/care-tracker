@@ -53,49 +53,8 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun scheduleAlarm(readableMap: ReadableMap, promise: Promise) {
-        try {
-            val id = readableMap.getString("id") ?: run {
-                promise.reject("INVALID_ID", "Alarm id must not be null")
-                return
-            }
-            val notificationId = if (readableMap.hasKey("notificationId")) {
-                readableMap.getInt("notificationId")
-            } else {
-                id.hashCode()
-            }
-            val patientId = readableMap.getString("patientId") ?: ""
-            val patientName = readableMap.getString("patientName") ?: "Family Member"
-            val patientColor = readableMap.getString("patientColor") ?: "#2563EB"
-            val title = readableMap.getString("title") ?: "$patientName — Medicine Reminder"
-            val body = readableMap.getString("body") ?: "Time to take your scheduled medicines"
-            val timestampMs = readableMap.getDouble("timestampMs").toLong()
-            val medicinesJson = if (readableMap.hasKey("medicinesJson")) {
-                readableMap.getString("medicinesJson") ?: "[]"
-            } else {
-                "[]"
-            }
-
-            val alarm = AlarmData(
-                id = id,
-                notificationId = notificationId,
-                patientId = patientId,
-                patientName = patientName,
-                patientColor = patientColor,
-                title = title,
-                body = body,
-                timestampMs = timestampMs,
-                medicinesJson = medicinesJson
-            )
-
-            val success = AlarmScheduler.scheduleAlarm(reactContext, alarm)
-            if (success) {
-                promise.resolve(true)
-            } else {
-                promise.reject("SCHEDULE_FAILED", "Failed to schedule alarm. Check exact alarm permission.")
-            }
-        } catch (e: Exception) {
-            promise.reject("ERROR", e.message, e)
-        }
+        // Legacy Kotlin AlarmScheduler disabled — @notifee/react-native is the single alarm engine.
+        promise.resolve(true)
     }
 
     @ReactMethod
@@ -230,48 +189,14 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun triggerInstantAlarm(readableMap: ReadableMap, promise: Promise) {
-        try {
-            val id = if (readableMap.hasKey("id")) readableMap.getString("id") ?: "instant_${System.currentTimeMillis()}" else "instant_${System.currentTimeMillis()}"
-            val notificationId = if (readableMap.hasKey("notificationId")) {
-                readableMap.getInt("notificationId")
-            } else {
-                (System.currentTimeMillis() % 100000).toInt()
-            }
-            val patientId = if (readableMap.hasKey("patientId")) readableMap.getString("patientId") ?: "patient_kamala" else "patient_kamala"
-            val patientName = if (readableMap.hasKey("patientName")) readableMap.getString("patientName") ?: "Kamala (Mother)" else "Kamala (Mother)"
-            val patientColor = if (readableMap.hasKey("patientColor")) readableMap.getString("patientColor") ?: "#FF7A59" else "#FF7A59"
-            val title = if (readableMap.hasKey("title")) readableMap.getString("title") ?: "$patientName — Medicine Reminder" else "$patientName — Medicine Reminder"
-            val body = if (readableMap.hasKey("body")) readableMap.getString("body") ?: "Time to take your scheduled medicines" else "Time to take your scheduled medicines"
-            val medicinesJson = if (readableMap.hasKey("medicinesJson")) readableMap.getString("medicinesJson") ?: "[]" else "[]"
-
-            val alarm = AlarmData(
-                id = id,
-                notificationId = notificationId,
-                patientId = patientId,
-                patientName = patientName,
-                patientColor = patientColor,
-                title = title,
-                body = body,
-                timestampMs = System.currentTimeMillis(),
-                medicinesJson = medicinesJson
-            )
-
-            AlarmReceiver.triggerNow(reactContext, alarm)
-            promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("INSTANT_ALARM_ERROR", e.message, e)
-        }
+    fun triggerInstantAlarm(_readableMap: ReadableMap, promise: Promise) {
+        // Handled by @notifee/react-native in JS
+        promise.resolve(true)
     }
 
     @ReactMethod
     fun stopAlarmSound(promise: Promise) {
-        try {
-            AlarmReceiver.stopRingtone(reactContext)
-            promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("STOP_SOUND_ERROR", e.message, e)
-        }
+        promise.resolve(true)
     }
 
     @ReactMethod

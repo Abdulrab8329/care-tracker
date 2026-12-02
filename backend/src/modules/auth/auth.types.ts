@@ -47,6 +47,11 @@ export const refreshTokenSchema = z.object({
 
 export const logoutSchema = z.object({
   refreshToken: z.string().min(1, 'Refresh token is required'),
+  fcmToken: z.string().trim().optional(),
+});
+
+export const fcmTokenSchema = z.object({
+  fcmToken: z.string().trim().min(1, 'FCM token is required'),
 });
 
 export const updateProfileSchema = z

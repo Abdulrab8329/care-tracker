@@ -5,6 +5,7 @@ import { InvitationService } from '../services/api/invitationService';
 import { TokenStorage } from '../services/api/tokenStorage';
 import { PersistentStorage } from '../services/storage/persistentStorage';
 import { signInWithGoogle, signOutFromGoogle } from '../services/auth/googleAuth';
+import { getFcmTokenSafe, syncFcmToken } from '../services/notifications/fcmService';
 
 interface AuthState {
   user: User | null;
@@ -58,7 +59,12 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
   loginWithGoogle: async () => {
     try {
       const { idToken } = await signInWithGoogle();
-      const result = await AuthService.loginWithGoogle(idToken, 'mobile-app-device-1');
+      const fcmToken = await getFcmTokenSafe();
+      const result = await AuthService.loginWithGoogle(
+        idToken,
+        'mobile-app-device-1',
+        fcmToken ?? undefined
+      );
 
       if (result?.user) {
         const loggedInUser: User = {
@@ -74,6 +80,7 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
         };
 
         PersistentStorage.setItem('auth_user', JSON.stringify(loggedInUser)).catch(() => {});
+        syncFcmToken().catch(() => {});
 
         const needsOnboarding = Boolean(result.isNewUser || !loggedInUser.phone);
         set({
@@ -271,7 +278,8 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
 
   logout: async () => {
     try {
-      await AuthService.logout();
+      const fcmToken = await getFcmTokenSafe();
+      await AuthService.logout(fcmToken ?? undefined);
       await signOutFromGoogle();
     } catch (e) {
       console.warn('[AUTH] Logout API error:', e);

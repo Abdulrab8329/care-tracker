@@ -5,6 +5,7 @@ import {
   PermissionsAndroid,
   EmitterSubscription,
 } from 'react-native';
+import { triggerInstantNotifeeAlarm } from './notifeeAlarmService';
 
 const { AlarmBridgeModule } = NativeModules;
 
@@ -95,29 +96,18 @@ export const NativeAlarmService = {
   },
 
   /**
-   * Immediately trigger an instant test alarm (sounds ringtone, vibrates, shows notification).
+   * Immediately trigger an instant test alarm via Notifee.
    */
   async triggerInstantAlarm(alarm?: Partial<AlarmItem>): Promise<boolean> {
-    if (!this.isNativeModuleAvailable()) {
-      console.error('Cannot trigger instant alarm: AlarmBridgeModule is not linked in this APK.');
-      return false;
-    }
-
-    const payload = {
+    await triggerInstantNotifeeAlarm({
       id: alarm?.id ?? `instant_${Date.now()}`,
-      notificationId: alarm?.notificationId ?? (Date.now() % 100000),
       patientId: alarm?.patientId ?? 'patient_kamala',
       patientName: alarm?.patientName ?? 'Kamala (Mother)',
       patientColor: alarm?.patientColor ?? '#FF7A59',
       title: alarm?.title ?? 'Kamala (Mother) — Medicine Reminder',
       body: alarm?.body ?? 'Take 1 Metformin 500mg, 1 Amlodipine 5mg (After Food)',
-      medicinesJson: alarm?.medicinesJson ?? JSON.stringify([
-        { name: 'Metformin', dose: '500mg' },
-        { name: 'Amlodipine', dose: '5mg' },
-      ]),
-    };
-
-    return AlarmBridgeModule.triggerInstantAlarm(payload);
+    });
+    return true;
   },
 
   /**

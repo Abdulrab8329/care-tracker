@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { authService } from './auth.service';
 import {
+  fcmTokenSchema,
   googleLoginSchema,
   logoutSchema,
   refreshTokenSchema,
@@ -53,7 +54,27 @@ export class AuthController {
 
   async logout(req: Request, res: Response): Promise<void> {
     const input = logoutSchema.parse(req.body);
-    const result = await authService.logout(input.refreshToken);
+    const result = await authService.logout(input.refreshToken, input.fcmToken);
+
+    res.status(200).json({
+      data: result,
+      correlationId: req.correlationId,
+    });
+  }
+
+  async registerFcmToken(req: Request, res: Response): Promise<void> {
+    const input = fcmTokenSchema.parse(req.body);
+    const result = await authService.registerFcmToken(req.user!.userId, input.fcmToken);
+
+    res.status(200).json({
+      data: result,
+      correlationId: req.correlationId,
+    });
+  }
+
+  async removeFcmToken(req: Request, res: Response): Promise<void> {
+    const input = fcmTokenSchema.parse(req.body);
+    const result = await authService.removeFcmToken(req.user!.userId, input.fcmToken);
 
     res.status(200).json({
       data: result,

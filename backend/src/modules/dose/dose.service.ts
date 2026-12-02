@@ -1,6 +1,7 @@
 import { DoseStatus, ScheduleStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { AppError } from '../auth/auth.service';
+import { sendCaretakerAlert } from '../notification/push.service';
 import { createUtcTimestamp, formatCalendarDate } from '../medicine/doseGenerator';
 import { medicineService } from '../medicine/medicine.service';
 import {
@@ -136,7 +137,7 @@ export class DoseService {
    * Mark a dose as SKIPPED
    */
   async skipDose(doseId: string, userId: string, input: SkipDoseInput): Promise<DoseEventItem> {
-    return await prisma.$transaction(async (tx) => {
+    const { item, alertContext } = await prisma.$transaction(async (tx) => {
       const dose = await tx.doseEvent.findUnique({
         where: { id: doseId },
         include: { patient: true },
@@ -183,8 +184,39 @@ export class DoseService {
         },
       });
 
-      return this.formatDoseItem(updated, dose.patient.timezone);
+      return {
+        item: this.formatDoseItem(updated, dose.patient.timezone),
+        alertContext: {
+          patientId: dose.patientId,
+          patientName: dose.patient.name,
+          medicineName: dose.medicineNameSnapshot,
+          scheduledAt: dose.scheduledAt,
+          timeZone: dose.patient.timezone,
+          reason: input.note,
+        },
+      };
     });
+
+    const timeText = new Intl.DateTimeFormat('en-US', {
+      timeZone: alertContext.timeZone,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(new Date(alertContext.scheduledAt));
+
+    const firstName = alertContext.patientName.split(' ')[0] || alertContext.patientName;
+    await sendCaretakerAlert({
+      patientId: alertContext.patientId,
+      title: `⚠️ Medicine Skipped: ${firstName}`,
+      body: `${firstName} skipped ${alertContext.medicineName} (${timeText}). Reason: ${alertContext.reason || 'Not specified'}`,
+      data: {
+        type: 'DOSE_SKIPPED',
+        patientId: alertContext.patientId,
+        doseId,
+      },
+    });
+
+    return item;
   }
 
   /**

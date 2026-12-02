@@ -274,14 +274,9 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
       const updatedMeds = state.medicines.map((m) =>
         m.id === id ? updatedMed : m
       );
-      const today = new Date();
-      // Requirement 4: Historical confirmed doses are never modified.
-      // Adjust future/pending doses for new schedule while preserving taken/skipped history.
-      const updatedDoses = syncPatientDoses(
-        updatedMed.patientId,
-        updatedMeds,
-        state.todayDoses,
-        [today]
+      // Strip non-taken doses for this medicine so fetchLiveTodayDoses populates canonical backend doses
+      const updatedDoses = state.todayDoses.filter(
+        (d) => d.medicineId !== id || d.status === 'taken'
       );
       return {
         medicines: updatedMeds,

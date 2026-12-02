@@ -190,6 +190,9 @@ export function useMedicineManagement() {
       try {
         await MedicineService.discontinueMedicine(medicineId);
         discontinueMedicineInStore(medicineId);
+        if (currentPatient?.id) {
+          await fetchLiveTodayDoses(currentPatient.id);
+        }
         return true;
       } catch (err: any) {
         setError(err.message || 'Failed to discontinue medicine');
@@ -211,6 +214,9 @@ export function useMedicineManagement() {
       try {
         await MedicineService.reactivateMedicine(medicineId);
         reactivateMedicineInStore(medicineId);
+        if (currentPatient?.id) {
+          await fetchLiveTodayDoses(currentPatient.id);
+        }
         return true;
       } catch (err: any) {
         setError(err.message || 'Failed to reactivate medicine');

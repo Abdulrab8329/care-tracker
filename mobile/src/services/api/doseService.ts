@@ -42,6 +42,30 @@ function mapBackendDoseToFrontend(d: any): DoseEvent {
   };
 }
 
+export interface MedicineAdherenceItem {
+  medicineId: string;
+  medicineName: string;
+  strength: string;
+  totalScheduled: number;
+  takenCount: number;
+  skippedCount: number;
+  adherencePercentage: number;
+}
+
+export interface AdherenceStats {
+  windowDays: number;
+  startDate: string;
+  endDate: string;
+  totalScheduled: number;
+  takenCount: number;
+  takenOnTimeCount: number;
+  takenLateCount: number;
+  skippedCount: number;
+  missedCount: number;
+  overallAdherencePercentage: number;
+  medicineBreakdown: MedicineAdherenceItem[];
+}
+
 export const DoseService = {
   /**
    * Fetch today's dose events for a patient.
@@ -69,6 +93,16 @@ export const DoseService = {
       total: data?.total || 0,
       doses: (data?.items || []).map(mapBackendDoseToFrontend),
     };
+  },
+
+  /**
+   * Fetch adherence statistics over 7-day or 30-day window.
+   */
+  async getAdherenceStats(patientId: string, windowDays: 7 | 30 = 7): Promise<AdherenceStats> {
+    const response = await apiClient.get(`/patients/${patientId}/doses/adherence`, {
+      params: { windowDays },
+    });
+    return response.data?.data;
   },
 
   /**
@@ -108,16 +142,6 @@ export const DoseService = {
       doseIds,
       action,
       note,
-    });
-    return response.data?.data;
-  },
-
-  /**
-   * Fetch adherence statistics over a time window.
-   */
-  async getAdherenceStats(patientId: string, windowDays: number = 7) {
-    const response = await apiClient.get(`/patients/${patientId}/doses/adherence`, {
-      params: { windowDays },
     });
     return response.data?.data;
   },

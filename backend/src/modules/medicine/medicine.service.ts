@@ -1,7 +1,7 @@
 import { CaretakerStatus, DoseStatus, MedicineStatus, ScheduleStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { AppError } from '../auth/auth.service';
-import { generateScheduleOccurrences } from './doseGenerator';
+import { createUtcTimestamp, formatCalendarDate, generateScheduleOccurrences } from './doseGenerator';
 import { cloudinaryService, CloudinaryUploadParams } from '../../config/cloudinary';
 import {
   CreateMedicineInput,
@@ -268,11 +268,10 @@ export class MedicineService {
           data: { status: ScheduleStatus.ARCHIVED, archivedAt: now },
         });
 
-        // 3. Cancel unconfirmed future dose events
+        // 3. Cancel all unconfirmed (upcoming & due) dose events
         await tx.doseEvent.updateMany({
           where: {
             scheduleId: { in: scheduleIds },
-            scheduledAt: { gt: now },
             status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] },
           },
           data: { status: DoseStatus.CANCELLED },
@@ -336,16 +335,19 @@ export class MedicineService {
         },
       });
 
-      // 2. Cancel unconfirmed (and today's skipped) dose events for the old schedule
-      const startOfToday = new Date(now);
-      startOfToday.setUTCHours(0, 0, 0, 0);
+      // 2. Cancel unconfirmed and today's skipped/missed dose events for the old schedule
+      const todayDateStr = formatCalendarDate(now, medicine.patient.timezone);
+      const dayStartUtc = createUtcTimestamp(todayDateStr, '00:00', medicine.patient.timezone);
 
       await tx.doseEvent.updateMany({
         where: {
           scheduleId: oldSchedule.id,
           OR: [
             { status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] } },
-            { status: DoseStatus.SKIPPED, scheduledAt: { gte: startOfToday } },
+            {
+              status: { in: [DoseStatus.SKIPPED, DoseStatus.MISSED] },
+              scheduledAt: { gte: dayStartUtc },
+            },
           ],
         },
         data: { status: DoseStatus.CANCELLED },
@@ -465,8 +467,8 @@ export class MedicineService {
       }
 
       const now = new Date();
-      const startOfToday = new Date(now);
-      startOfToday.setUTCHours(0, 0, 0, 0);
+      const todayDateStr = formatCalendarDate(now, medicine.patient.timezone);
+      const dayStartUtc = createUtcTimestamp(todayDateStr, '00:00', medicine.patient.timezone);
 
       const oldSchedules = await tx.schedule.findMany({
         where: { medicineId, status: ScheduleStatus.ACTIVE },
@@ -485,7 +487,10 @@ export class MedicineService {
             scheduleId: { in: oldIds },
             OR: [
               { status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] } },
-              { status: DoseStatus.SKIPPED, scheduledAt: { gte: startOfToday } },
+              {
+                status: { in: [DoseStatus.SKIPPED, DoseStatus.MISSED] },
+                scheduledAt: { gte: dayStartUtc },
+              },
             ],
           },
           data: { status: DoseStatus.CANCELLED },

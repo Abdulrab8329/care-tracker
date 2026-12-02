@@ -6,6 +6,7 @@ import { syncPatientDoses } from '../utils/doseGenerator';
 import { PatientService } from '../services/api/patientService';
 import { MedicineService } from '../services/api/medicineService';
 import { DoseService } from '../services/api/doseService';
+import { PersistentStorage } from '../services/storage/persistentStorage';
 
 interface PatientState {
   patients: Patient[];
@@ -62,18 +63,19 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
 
   toggleDeviceAlarm: (patientId: string) => {
     const current = get().patients.find((p) => p.id === patientId);
+    const nextVal = current ? !current.alarmsEnabledOnThisDevice : false;
+
+    PersistentStorage.setItem(`device_alarm_pref_${patientId}`, String(nextVal)).catch(() => {});
+
     if (current) {
-      PatientService.updateDeviceAlarmPreference(
-        patientId,
-        !current.alarmsEnabledOnThisDevice
-      ).catch((e) => console.warn('[PATIENT API] alarm toggle fallback:', e));
+      PatientService.updateDeviceAlarmPreference(patientId, nextVal).catch((e) =>
+        console.warn('[PATIENT API] alarm toggle fallback:', e)
+      );
     }
 
     set((state) => ({
       patients: state.patients.map((p) =>
-        p.id === patientId
-          ? { ...p, alarmsEnabledOnThisDevice: !p.alarmsEnabledOnThisDevice }
-          : p
+        p.id === patientId ? { ...p, alarmsEnabledOnThisDevice: nextVal } : p
       ),
     }));
   },

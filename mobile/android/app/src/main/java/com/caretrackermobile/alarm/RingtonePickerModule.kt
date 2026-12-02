@@ -24,6 +24,34 @@ class RingtonePickerModule(private val reactContext: ReactApplicationContext) :
     override fun getName(): String = NAME
 
     @ReactMethod
+    fun getDefaultAlarmRingtone(promise: Promise) {
+        try {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+
+            val title = if (uri != null) {
+                try {
+                    RingtoneManager.getRingtone(reactContext, uri)?.getTitle(reactContext)
+                        ?: "Default Alarm (System)"
+                } catch (_: Exception) {
+                    "Default Alarm (System)"
+                }
+            } else {
+                "Default Alarm (System)"
+            }
+
+            val result = Arguments.createMap().apply {
+                putString("uri", uri?.toString() ?: "")
+                putString("title", title)
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("DEFAULT_RINGTONE_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun pickAlarmRingtone(promise: Promise) {
         val activity = reactContext.currentActivity
         if (activity == null) {

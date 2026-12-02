@@ -7,6 +7,7 @@ import {
   CreateMedicineInput,
   MedicineSummary,
   ScheduleSummary,
+  SyncSchedulesInput,
   UpdateMedicineInput,
   UpdateScheduleInput,
 } from './medicine.types';
@@ -335,11 +336,17 @@ export class MedicineService {
         },
       });
 
-      // 2. Cancel unconfirmed dose events for the old schedule (including today if still UPCOMING or DUE)
+      // 2. Cancel unconfirmed (and today's skipped) dose events for the old schedule
+      const startOfToday = new Date(now);
+      startOfToday.setUTCHours(0, 0, 0, 0);
+
       await tx.doseEvent.updateMany({
         where: {
           scheduleId: oldSchedule.id,
-          status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] },
+          OR: [
+            { status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] } },
+            { status: DoseStatus.SKIPPED, scheduledAt: { gte: startOfToday } },
+          ],
         },
         data: { status: DoseStatus.CANCELLED },
       });
@@ -435,6 +442,149 @@ export class MedicineService {
       });
 
       return newSchedule;
+    });
+  }
+
+  /**
+   * Atomically replaces all active schedules for a medicine (1, 2, 3+ timings),
+   * cancels unconfirmed & today's skipped doses on old schedules, and generates fresh doses.
+   */
+  async syncSchedules(
+    medicineId: string,
+    userId: string,
+    input: SyncSchedulesInput
+  ): Promise<MedicineSummary> {
+    return await prisma.$transaction(async (tx) => {
+      const medicine = await tx.medicine.findUnique({
+        where: { id: medicineId },
+        include: { patient: true },
+      });
+
+      if (!medicine) {
+        throw new AppError(404, 'Medicine record not found', 'MEDICINE_NOT_FOUND');
+      }
+
+      const now = new Date();
+      const startOfToday = new Date(now);
+      startOfToday.setUTCHours(0, 0, 0, 0);
+
+      const oldSchedules = await tx.schedule.findMany({
+        where: { medicineId, status: ScheduleStatus.ACTIVE },
+        select: { id: true },
+      });
+
+      if (oldSchedules.length > 0) {
+        const oldIds = oldSchedules.map((s) => s.id);
+        await tx.schedule.updateMany({
+          where: { id: { in: oldIds } },
+          data: { status: ScheduleStatus.ARCHIVED, archivedAt: now },
+        });
+
+        await tx.doseEvent.updateMany({
+          where: {
+            scheduleId: { in: oldIds },
+            OR: [
+              { status: { in: [DoseStatus.UPCOMING, DoseStatus.DUE] } },
+              { status: DoseStatus.SKIPPED, scheduledAt: { gte: startOfToday } },
+            ],
+          },
+          data: { status: DoseStatus.CANCELLED },
+        });
+      }
+
+      const createdSchedules: ScheduleSummary[] = [];
+
+      for (const s of input.schedules) {
+        const newSchedule = await tx.schedule.create({
+          data: {
+            medicineId,
+            status: ScheduleStatus.ACTIVE,
+            recurrenceType: s.recurrenceType,
+            intervalDays: s.intervalDays || null,
+            selectedWeekdays: s.selectedWeekdays || [],
+            timeOfDay: s.timeOfDay,
+            doseAmount: s.doseAmount,
+            slotLabel: s.slotLabel || null,
+            startDate: new Date(s.startDate),
+            endDate: s.endDate ? new Date(s.endDate) : null,
+            anchorDate: s.anchorDate ? new Date(s.anchorDate) : null,
+          },
+        });
+        createdSchedules.push(newSchedule);
+
+        const occurrences = generateScheduleOccurrences(
+          {
+            recurrenceType: newSchedule.recurrenceType,
+            intervalDays: newSchedule.intervalDays,
+            selectedWeekdays: newSchedule.selectedWeekdays,
+            timeOfDay: newSchedule.timeOfDay,
+            startDate: newSchedule.startDate,
+            endDate: newSchedule.endDate,
+            anchorDate: newSchedule.anchorDate,
+          },
+          medicine.patient.timezone,
+          7,
+          now
+        );
+
+        for (const occ of occurrences) {
+          const existingTaken = await tx.doseEvent.findFirst({
+            where: {
+              medicineId: medicine.id,
+              scheduledAt: occ,
+              status: DoseStatus.TAKEN,
+            },
+          });
+
+          if (existingTaken) {
+            await tx.doseEvent.update({
+              where: { id: existingTaken.id },
+              data: { scheduleId: newSchedule.id },
+            });
+            continue;
+          }
+
+          await tx.doseEvent.upsert({
+            where: {
+              scheduleId_scheduledAt: {
+                scheduleId: newSchedule.id,
+                scheduledAt: occ,
+              },
+            },
+            update: {},
+            create: {
+              patientId: medicine.patientId,
+              medicineId: medicine.id,
+              scheduleId: newSchedule.id,
+              scheduledAt: occ,
+              status: DoseStatus.UPCOMING,
+              medicineNameSnapshot: medicine.name,
+              medicineStrengthSnapshot: medicine.strengthText,
+              doseSnapshot: newSchedule.doseAmount,
+              foodSnapshot: medicine.foodInstruction,
+            },
+          });
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          patientId: medicine.patientId,
+          action: 'SCHEDULES_SYNCED',
+          entityType: 'MEDICINE',
+          entityId: medicineId,
+          metadata: {
+            replacedCount: oldSchedules.length,
+            newCount: createdSchedules.length,
+          },
+        },
+      });
+
+      return {
+        ...medicine,
+        activeSchedules: createdSchedules,
+      };
     });
   }
 

@@ -166,39 +166,51 @@ export const MedicineService = {
     };
 
     const updateResponse = await apiClient.put(`/medicines/${medicineId}`, payload);
-    const updatedMed = updateResponse.data?.data;
+    let latestBackendMed = updateResponse.data?.data;
 
-    // 2. Only version the schedule if timings, dose amount, or recurrence actually changed!
-    const existingSchedule = existingMedicine.schedules[0];
-    if (existingSchedule && data.timings?.[0]) {
-      const firstTiming = data.timings[0];
-      const existingTiming = existingSchedule.timings?.[0];
-      const hasTimingChanged =
-        existingTiming?.time !== firstTiming.time &&
-        existingSchedule.timesOfDay?.[0] !== firstTiming.time;
-      const hasDoseChanged =
-        existingTiming?.dosageQuantity !== firstTiming.dosageQuantity;
-      const hasRecurrenceChanged =
-        existingSchedule.recurrenceType !== data.recurrenceType;
+    // 2. Sync all schedules if any timing, dosage, or recurrence changed
+    const nextTimings =
+      data.timings && data.timings.length > 0
+        ? data.timings
+        : [{ time: '08:00', dosageQuantity: '1 dose', label: 'Morning' }];
 
-      if (hasTimingChanged || hasDoseChanged || hasRecurrenceChanged) {
-        const todayStr = new Date().toISOString().split('T')[0];
+    const existingSchedules = existingMedicine.schedules || [];
+    const schedulesChanged =
+      existingSchedules.length !== nextTimings.length ||
+      nextTimings.some((t, idx) => {
+        const prev = existingSchedules[idx];
+        const prevTiming = prev?.timings?.[0];
+        return (
+          !prev ||
+          prevTiming?.time !== t.time ||
+          prevTiming?.dosageQuantity !== t.dosageQuantity ||
+          prev.recurrenceType !== data.recurrenceType
+        );
+      });
 
-        await apiClient.put(`/medicines/${medicineId}/schedules/${existingSchedule.id}`, {
-          recurrenceType: mapRecurrenceToBackend(data.recurrenceType),
-          intervalDays: data.intervalDays,
-          selectedWeekdays: data.selectedWeekdays,
-          timeOfDay: firstTiming.time,
-          doseAmount: firstTiming.dosageQuantity || '1 dose',
-          slotLabel: firstTiming.label || undefined,
-          startDate: data.startDate || todayStr,
-          endDate: data.endDate || undefined,
-          anchorDate: data.startDate || todayStr,
-        });
+    if (schedulesChanged) {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const schedulesPayload = nextTimings.map((t) => ({
+        recurrenceType: mapRecurrenceToBackend(data.recurrenceType),
+        intervalDays: data.intervalDays,
+        selectedWeekdays: data.selectedWeekdays,
+        timeOfDay: t.time,
+        doseAmount: t.dosageQuantity || '1 dose',
+        slotLabel: t.label || undefined,
+        startDate: data.startDate || todayStr,
+        endDate: data.endDate || undefined,
+        anchorDate: data.startDate || todayStr,
+      }));
+
+      const syncResponse = await apiClient.put(`/medicines/${medicineId}/schedules`, {
+        schedules: schedulesPayload,
+      });
+      if (syncResponse.data?.data) {
+        latestBackendMed = syncResponse.data.data;
       }
     }
 
-    return mapBackendMedicineToFrontend(updatedMed);
+    return mapBackendMedicineToFrontend(latestBackendMed);
   },
 
   /**

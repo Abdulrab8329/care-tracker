@@ -39,6 +39,7 @@ import {
 import { Patient } from '../../types/patient';
 import { AppButton } from '../common/AppButton';
 import { MedicineService } from '../../services/api/medicineService';
+import { NativeAlarmService } from '../../services/notifications/nativeAlarmService';
 import { usePatientStore } from '../../store/usePatientStore';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
@@ -155,25 +156,29 @@ export function MedicineFormModal({
         setRecurrenceType(sch.recurrenceType);
         setIntervalDays(sch.intervalDays || 2);
         setSelectedWeekdays(sch.selectedWeekdays || [1, 2, 3, 4, 5]);
+      }
 
-        if (sch.timings && sch.timings.length > 0) {
-          setTimings(
-            sch.timings.map((t) => ({
+      const allTimings = initialMedicine.schedules.flatMap<{
+        id?: string;
+        time: string;
+        dosageQuantity: string;
+        label?: string;
+      }>((s) =>
+        s.timings && s.timings.length > 0
+          ? s.timings.map((t) => ({
               id: t.id,
               time: t.time,
               dosageQuantity: t.dosageQuantity || '1 dose',
               label: t.label,
             }))
-          );
-        } else if (sch.timesOfDay && sch.timesOfDay.length > 0) {
-          setTimings(
-            sch.timesOfDay.map((time, idx) => ({
+          : (s.timesOfDay || []).map((time, idx) => ({
               time,
               dosageQuantity: '1 dose',
               label: idx === 0 ? 'Morning' : 'Night',
             }))
-          );
-        }
+      );
+      if (allTimings.length > 0) {
+        setTimings(allTimings);
       }
     } else {
       // Default reset
@@ -846,17 +851,29 @@ export function MedicineFormModal({
                   </View>
 
                   <View style={styles.timingInputsRow}>
-                    {/* Time Input (24h or HH:MM) */}
+                    {/* Time Picker Button (Native Android Alarm Clock Modal) */}
                     <View style={styles.timingInputCol}>
-                      <Text style={styles.timingInputLabel}>Time (24h format)</Text>
-                      <TextInput
-                        style={styles.timingInput}
-                        value={t.time}
-                        onChangeText={(val) => handleTimingChange(idx, 'time', val)}
-                        placeholder="08:00"
-                        placeholderTextColor={colors.textMuted}
-                        maxLength={5}
-                      />
+                      <Text style={styles.timingInputLabel}>Alarm Time</Text>
+                      <TouchableOpacity
+                        style={styles.timePickerBtn}
+                        activeOpacity={0.75}
+                        onPress={async () => {
+                          const picked = await NativeAlarmService.openTimePicker(t.time);
+                          if (picked) {
+                            handleTimingChange(idx, 'time', picked);
+                          }
+                        }}
+                      >
+                        <Clock size={14} color={colors.primary} />
+                        <Text style={styles.timePickerBtnText}>
+                          {(() => {
+                            const [h, m] = (t.time || '08:00').split(':').map((n) => parseInt(n, 10) || 0);
+                            const period = h >= 12 ? 'PM' : 'AM';
+                            const h12 = h % 12 || 12;
+                            return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+                          })()}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
 
                     {/* Quantity Input (Independent per timing!) */}
@@ -1333,6 +1350,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textPrimary,
     fontWeight: '600',
+  },
+  timePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  timePickerBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
   },
   modalFooter: {
     flexDirection: 'row',

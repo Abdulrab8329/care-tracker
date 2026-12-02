@@ -6,7 +6,7 @@ import {
   Pill,
   Users,
   Activity,
-  ShieldCheck,
+  UserCircle2,
 } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -32,7 +32,7 @@ export function BottomTabBar({
     { key: 'medicines', label: 'Medicines', icon: Pill },
     { key: 'family', label: 'Family', icon: Users },
     { key: 'history', label: 'History', icon: Activity },
-    { key: 'spike', label: 'Health', icon: ShieldCheck },
+    { key: 'spike', label: 'Profile', icon: UserCircle2 },
   ];
 
   return (

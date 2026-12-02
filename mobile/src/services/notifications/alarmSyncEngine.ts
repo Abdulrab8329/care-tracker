@@ -6,6 +6,7 @@ import {
   generateDeterministicNotificationId,
 } from './nativeAlarmService';
 import {
+  cancelAllAlarmsForPatient,
   cancelPatientDoseAlarms,
   clearLegacyKotlinAlarmsOnce,
   schedulePatientDoseAlarms,
@@ -25,11 +26,23 @@ export const AlarmSyncEngine = {
    */
   async syncTodayAlarmsToNative(
     patients: Patient[],
-    todayDoses: DoseEvent[]
+    todayDoses: DoseEvent[],
+    currentUserId?: string | null
   ): Promise<AlarmSyncResult> {
     await clearLegacyKotlinAlarmsOnce(() => NativeAlarmService.clearAllAlarms());
 
-    const eligiblePatients = patients.filter((p) => p.alarmsEnabledOnThisDevice);
+    const isPatientAlarmEnabled = (p: Patient) => {
+      if (p.alarmsEnabledOnThisDevice === true) return true;
+      if (currentUserId && p.userId === currentUserId && p.alarmsEnabledOnThisDevice !== false) {
+        return true;
+      }
+      return false;
+    };
+
+    const disabledPatients = patients.filter((p) => !isPatientAlarmEnabled(p));
+    await Promise.all(disabledPatients.map((p) => cancelAllAlarmsForPatient(p.id)));
+
+    const eligiblePatients = patients.filter(isPatientAlarmEnabled);
     const scheduledAlarms: AlarmItem[] = [];
     const now = Date.now();
 

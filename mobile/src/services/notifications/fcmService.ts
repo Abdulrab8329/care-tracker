@@ -20,7 +20,7 @@ export async function ensureCaretakerAlertChannel(): Promise<void> {
     id: CARETAKER_ALERTS_CHANNEL_ID,
     name: 'Caretaker Alerts',
     importance: AndroidImportance.HIGH,
-    sound: 'caretracker_alarm',
+    sound: 'default',
     vibration: true,
   });
 }
@@ -105,7 +105,7 @@ export async function displayRemoteNotification(remoteMessage: FcmRemoteMessage)
     android: {
       channelId: CARETAKER_ALERTS_CHANNEL_ID,
       importance: AndroidImportance.HIGH,
-      sound: 'caretracker_alarm',
+      sound: 'default',
       color: '#2563EB',
       pressAction: { id: 'default' },
     },

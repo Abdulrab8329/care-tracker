@@ -98,6 +98,12 @@ directMedicinesRouter.delete(
 );
 
 directMedicinesRouter.put(
+  '/:id/schedules',
+  requireMedicineAccess,
+  asyncHandler((req, res) => medicineController.syncSchedules(req, res))
+);
+
+directMedicinesRouter.put(
   '/:id/schedules/:scheduleId',
   requireMedicineAccess,
   asyncHandler((req, res) => medicineController.updateSchedule(req, res))

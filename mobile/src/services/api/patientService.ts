@@ -1,5 +1,6 @@
 import { Caretaker, CaretakerInviteFormData, Patient, PatientFormData, PatientRelation } from '../../types/patient';
 import { apiClient } from './apiClient';
+import { PersistentStorage } from '../storage/persistentStorage';
 
 function mapRelationToBackend(rel: PatientRelation): string {
   switch (rel) {
@@ -35,17 +36,31 @@ export const PatientService = {
     const response = await apiClient.get('/patients');
     const backendPatients: any[] = response.data?.data || [];
 
-    return backendPatients.map((p) => ({
-      id: p.id,
-      name: p.name,
-      relation: mapRelationToFrontend(p.userRelation),
-      birthYear: p.birthYear || undefined,
-      colour: p.colour,
-      timezone: p.timezone || 'Asia/Kolkata',
-      alarmsEnabledOnThisDevice: true,
-      caretakersCount: p.caretakersCount || 1,
-      createdAt: p.createdAt,
-    }));
+    return Promise.all(
+      backendPatients.map(async (p) => {
+        const relation = mapRelationToFrontend(p.userRelation);
+        const override = await PersistentStorage.getItem(`device_alarm_pref_${p.id}`);
+        const alarmsEnabledOnThisDevice =
+          override !== null
+            ? override === 'true'
+            : typeof p.alarmsEnabledOnThisDevice === 'boolean'
+            ? p.alarmsEnabledOnThisDevice
+            : relation === 'self';
+
+        return {
+          id: p.id,
+          userId: p.userId || p.createdByUserId || undefined,
+          name: p.name,
+          relation,
+          birthYear: p.birthYear || undefined,
+          colour: p.colour,
+          timezone: p.timezone || 'Asia/Kolkata',
+          alarmsEnabledOnThisDevice,
+          caretakersCount: p.caretakersCount || 1,
+          createdAt: p.createdAt,
+        };
+      })
+    );
   },
 
   /**

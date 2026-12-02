@@ -33,6 +33,7 @@ export function RootNavigator() {
   const insets = useSafeAreaInsets();
   const currentStep = useAuthStore((s) => s.currentStep);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const authUserId = useAuthStore((s) => s.user?.id);
   const initAuth = useAuthStore((s) => s.initAuth);
   const bootstrapData = usePatientStore((s) => s.bootstrapData);
   const [currentTab, setCurrentTab] = useState<MainTabType>('today');
@@ -45,11 +46,11 @@ export function RootNavigator() {
   // Auto-schedule T-5 min pre-reminders & exact Notifee alarms whenever patients or doses change
   useEffect(() => {
     if ((isAuthenticated || currentStep === 'authenticated') && patients.length > 0 && todayDoses.length > 0) {
-      AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses).catch((err) =>
+      AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, authUserId).catch((err) =>
         console.warn('[ALARM SYNC] Auto-sync failed:', err)
       );
     }
-  }, [isAuthenticated, currentStep, patients, todayDoses]);
+  }, [isAuthenticated, currentStep, patients, todayDoses, authUserId]);
 
   // Restore authenticated session on app launch
   useEffect(() => {

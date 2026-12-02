@@ -3,6 +3,7 @@ import { medicineService } from './medicine.service';
 import {
   createMedicineSchema,
   generateDosesSchema,
+  syncSchedulesSchema,
   updateMedicineSchema,
   updateScheduleSchema,
   confirmImageSchema,
@@ -73,6 +74,21 @@ export class MedicineController {
     const result = await medicineService.updateSchedule(
       medicineId,
       scheduleId,
+      req.user!.userId,
+      input
+    );
+
+    res.status(200).json({
+      data: result,
+      correlationId: req.correlationId,
+    });
+  }
+
+  async syncSchedules(req: Request, res: Response): Promise<void> {
+    const medicineId = getParam(req.params.id || req.params.medicineId);
+    const input = syncSchedulesSchema.parse(req.body);
+    const result = await medicineService.syncSchedules(
+      medicineId,
       req.user!.userId,
       input
     );

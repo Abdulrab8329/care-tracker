@@ -12,6 +12,7 @@ export function useMedicineManagement() {
   const discontinueMedicineInStore = usePatientStore((s) => s.discontinueMedicine);
   const reactivateMedicineInStore = usePatientStore((s) => s.reactivateMedicine);
   const fetchLiveMedicines = usePatientStore((s) => s.fetchLiveMedicines);
+  const fetchLiveTodayDoses = usePatientStore((s) => s.fetchLiveTodayDoses);
   const syncDoses = usePatientStore((s) => s.syncDoses);
 
   const [loading, setLoading] = useState(false);
@@ -124,6 +125,7 @@ export function useMedicineManagement() {
       try {
         const newMed = await MedicineService.createMedicine(currentPatient.id, data);
         addMedicineToStore(newMed);
+        await fetchLiveTodayDoses(currentPatient.id);
         return newMed;
       } catch (err: any) {
         setError(err.message || 'Failed to add medicine');
@@ -164,6 +166,9 @@ export function useMedicineManagement() {
           existing
         );
         updateMedicineInStore(medicineId, updated);
+        if (currentPatient?.id) {
+          await fetchLiveTodayDoses(currentPatient.id);
+        }
         return true;
       } catch (err: any) {
         setError(err.message || 'Failed to update medicine');

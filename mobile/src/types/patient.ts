@@ -8,6 +8,7 @@ export type PatientRelation =
 
 export interface Patient {
   id: string;
+  userId?: string;
   name: string;
   relation: PatientRelation;
   birthYear?: number;

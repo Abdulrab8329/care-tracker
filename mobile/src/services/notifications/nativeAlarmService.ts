@@ -146,6 +146,23 @@ export const NativeAlarmService = {
   },
 
   /**
+   * Open native Android Alarm-style TimePickerDialog and return "HH:mm" or null.
+   */
+  async openTimePicker(initialTime24h: string = '08:00'): Promise<string | null> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.openTimePicker) {
+      return null;
+    }
+    const [hStr, mStr] = initialTime24h.split(':');
+    const hour = Math.min(23, Math.max(0, parseInt(hStr || '8', 10) || 8));
+    const minute = Math.min(59, Math.max(0, parseInt(mStr || '0', 10) || 0));
+    const result = await AlarmBridgeModule.openTimePicker(hour, minute);
+    if (!result) return null;
+    const hh = String(result.hour).padStart(2, '0');
+    const mm = String(result.minute).padStart(2, '0');
+    return `${hh}:${mm}`;
+  },
+
+  /**
    * Check if POST_NOTIFICATIONS permission is granted (Android 13+).
    */
   async checkNotificationPermission(): Promise<boolean> {

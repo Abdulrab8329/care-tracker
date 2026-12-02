@@ -5,30 +5,32 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  Switch,
+  Image,
+  Alert,
 } from 'react-native';
 import {
-  ShieldCheck,
   Bell,
   Clock,
   Battery,
   Volume2,
   CheckCircle2,
-  ChevronRight,
-  RefreshCw,
-  Smartphone,
-  Users,
+  ChevronDown,
+  ChevronUp,
+  LogOut,
   MapPin,
+  RefreshCw,
+  ShieldAlert,
+  Smartphone,
 } from 'lucide-react-native';
+import { useAuthStore } from '../../store/useAuthStore';
 import { usePatientStore } from '../../store/usePatientStore';
 import { NativeAlarmService } from '../../services/notifications/nativeAlarmService';
 import { AlarmSyncEngine } from '../../services/notifications/alarmSyncEngine';
 import {
-  AlarmSoundKey,
-  AlarmSoundMode,
+  AlarmSoundConfig,
   getAlarmSoundConfig,
+  resetAlarmRingtoneToDefault,
   setCustomAlarmRingtone,
-  setPreferredAlarmSound,
 } from '../../services/notifications/notifeeAlarmService';
 import { pickAlarmRingtone } from '../../services/notifications/ringtonePickerService';
 import {
@@ -46,693 +48,454 @@ import { AppInput } from '../../components/common/AppInput';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
 
-const OEM_GUIDES: Record<
-  string,
-  { name: string; steps: string[] }
-> = {
-  samsung: {
-    name: 'Samsung',
-    steps: [
-      'Open Settings → Apps → CareTracker.',
-      'Tap Battery → Select "Unrestricted".',
-      'Go to Device Care → Battery → Background usage limits → Add CareTracker to "Never sleeping apps".',
-    ],
-  },
+const OEM_GUIDES: Record<string, { name: string; steps: string[] }> = {
   xiaomi: {
     name: 'Xiaomi (MIUI / HyperOS)',
     steps: [
-      'Open Settings → Apps → Manage Apps → CareTracker.',
+      'Settings → Apps → Manage Apps → MedTracker.',
       'Enable "Autostart / Background Autostart".',
-      'Tap Battery Saver → Select "No Restrictions".',
-      'Open Other Permissions → Enable "Display pop-up windows while running in the background".',
+      'Battery Saver → Select "No Restrictions".',
+      'Other Permissions → Enable "Display pop-up windows while running in the background".',
     ],
   },
   oppo: {
     name: 'Oppo / Realme (ColorOS)',
     steps: [
-      'Open Settings → App Management → CareTracker.',
-      'Tap Battery Usage → Turn on "Allow background activity" & "Allow auto-launch".',
-      'Enable "Display over other apps / Pop-up windows" in App Permissions.',
-      'Go to Battery → More Settings → Sleep standby optimization → Turn Off for CareTracker.',
+      'Settings → App Management → MedTracker.',
+      'Battery Usage → Allow background activity & auto-launch.',
+      'Enable "Display over other apps" in App Permissions.',
     ],
   },
   vivo: {
     name: 'Vivo / iQOO (FuntouchOS)',
     steps: [
-      'Open Settings → Battery → Background power consumption management.',
-      'Find CareTracker and choose "High background power consumption".',
-      'In iManager → App manager → Autostart manager → Allow CareTracker.',
-      'Enable "Display pop-up windows while running in the background" in App Permissions.',
+      'Settings → Battery → Background power consumption → High.',
+      'iManager → App manager → Autostart manager → Allow MedTracker.',
+      'Enable background pop-up windows in App Permissions.',
     ],
   },
   oneplus: {
     name: 'OnePlus (OxygenOS)',
     steps: [
-      'Open Settings → Apps → App management → CareTracker → Battery.',
-      'Turn on "Allow background activity" and "Allow auto-launch".',
-      'Settings → Battery → Advanced settings → Optimize battery use → CareTracker → "Don\'t optimize".',
-      'Allow background pop-up windows in App Info → Permissions.',
+      'Settings → Apps → MedTracker → Battery → Allow background activity & auto-launch.',
+      'Battery → Advanced settings → Optimize battery use → Don\'t optimize.',
+    ],
+  },
+  samsung: {
+    name: 'Samsung',
+    steps: [
+      'Settings → Apps → MedTracker → Battery → Unrestricted.',
+      'Device Care → Battery → Background usage limits → Never sleeping apps.',
     ],
   },
 };
 
-export function AlarmHealthScreen() {
-  const isNative = NativeAlarmService.isNativeModuleAvailable();
+export function ProfileScreen() {
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
   const patients = usePatientStore((s) => s.patients);
   const todayDoses = usePatientStore((s) => s.todayDoses);
-  const selectPatient = usePatientStore((s) => s.selectPatient);
-  const toggleDeviceAlarm = usePatientStore((s) => s.toggleDeviceAlarm);
+  const isNative = NativeAlarmService.isNativeModuleAvailable();
 
-  const [notificationGranted, setNotificationGranted] = useState<boolean | null>(
-    null
-  );
+  const [notificationGranted, setNotificationGranted] = useState<boolean | null>(null);
   const [exactAlarmGranted, setExactAlarmGranted] = useState<boolean | null>(null);
   const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
-  const [selectedOem, setSelectedOem] = useState<string>('xiaomi');
-  const [syncStatusText, setSyncStatusText] = useState<string | null>(null);
+
+  const [soundConfig, setSoundConfig] = useState<AlarmSoundConfig>({
+    mode: 'system_default',
+    title: 'Default Alarm (System)',
+    channelVersion: 1,
+  });
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
-  const [soundMode, setSoundMode] = useState<AlarmSoundMode>('caretracker_alarm');
-  const [customRingtoneTitle, setCustomRingtoneTitle] = useState<string | null>(null);
+
+  const [isBatteryGuideOpen, setIsBatteryGuideOpen] = useState(false);
+  const [selectedOem, setSelectedOem] = useState<string>('xiaomi');
+
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [placeType, setPlaceType] = useState<SavedPlaceId>('home');
   const [placeLat, setPlaceLat] = useState('12.9716');
   const [placeLng, setPlaceLng] = useState('77.5946');
   const [geofenceStatus, setGeofenceStatus] = useState<string | null>(null);
 
-  useEffect(() => {
-    getAlarmSoundConfig()
-      .then((cfg) => {
-        setSoundMode(cfg.mode);
-        setCustomRingtoneTitle(cfg.mode === 'custom' ? cfg.title || 'Phone Ringtone' : null);
-      })
-      .catch(() => {});
-    getSavedPlaces().then(setSavedPlaces).catch(() => {});
-  }, []);
-
-  // Check system permissions on mount
   const checkDiagnostics = useCallback(async () => {
     if (!isNative) return;
     try {
-      const notif = await NativeAlarmService.checkNotificationPermission();
+      const [notif, exact, battery] = await Promise.all([
+        NativeAlarmService.checkNotificationPermission(),
+        NativeAlarmService.checkExactAlarmPermission(),
+        NativeAlarmService.checkBatteryOptimization(),
+      ]);
       setNotificationGranted(notif);
-
-      const exact = await NativeAlarmService.checkExactAlarmPermission();
       setExactAlarmGranted(exact);
-
-      const battery = await NativeAlarmService.checkBatteryOptimization();
       setBatteryIgnored(battery);
-    } catch (e: any) {
-      console.warn('Diagnostics check error:', e);
+    } catch {
+      // Ignore transient diagnostic errors
     }
   }, [isNative]);
 
   useEffect(() => {
     checkDiagnostics();
+    getAlarmSoundConfig().then(setSoundConfig).catch(() => {});
+    getSavedPlaces().then(setSavedPlaces).catch(() => {});
   }, [checkDiagnostics]);
 
-  const handleRequestNotification = async () => {
-    const granted = await NativeAlarmService.requestNotificationPermission();
-    setNotificationGranted(granted);
-    if (!granted) {
-      NativeAlarmService.openNotificationSettings();
+  const handleFixPermissions = async () => {
+    if (!notificationGranted) {
+      const granted = await NativeAlarmService.requestNotificationPermission();
+      if (!granted) NativeAlarmService.openNotificationSettings();
+    } else if (!exactAlarmGranted) {
+      await NativeAlarmService.requestExactAlarmPermission();
+    } else if (!batteryIgnored) {
+      await NativeAlarmService.requestIgnoreBatteryOptimization();
     }
-  };
-
-  const handleRequestExactAlarm = async () => {
-    await NativeAlarmService.requestExactAlarmPermission();
     setTimeout(() => checkDiagnostics(), 1000);
   };
 
-  const handleRequestBatteryWhitelist = async () => {
-    await NativeAlarmService.requestIgnoreBatteryOptimization();
-    setTimeout(() => checkDiagnostics(), 1000);
+  const handleChangeRingtone = async () => {
+    const picked = await pickAlarmRingtone();
+    if (!picked) return;
+    const updated = await setCustomAlarmRingtone(picked.uri, picked.title);
+    setSoundConfig(updated);
+    const res = await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, user?.id);
+    setStatusMessage(`Ringtone "${picked.title}" set & ${res.totalScheduled} alarm(s) synced.`);
   };
 
-  const handleTestRing = async () => {
+  const handleResetRingtone = async () => {
+    const updated = await resetAlarmRingtoneToDefault();
+    setSoundConfig(updated);
+    const res = await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, user?.id);
+    setStatusMessage(`Reset to ${updated.title} & synced ${res.totalScheduled} alarm(s).`);
+  };
+
+  const handleTestAlarm = async () => {
     setIsTestingAlarm(true);
     await NativeAlarmService.triggerInstantAlarm({
-      title: 'CareTracker Test Alarm',
-      body: 'Exact hardware alarm test successful. Sound and vibration working.',
+      title: 'MedTracker Test Alarm',
+      body: 'Alarm sound and vibration check successful.',
     });
-    setTimeout(() => {
-      setIsTestingAlarm(false);
-    }, 10000);
+    setTimeout(() => setIsTestingAlarm(false), 3000);
   };
 
-  const handleStopRing = async () => {
-    await NativeAlarmService.stopAlarmSound();
-    setIsTestingAlarm(false);
+  const handleSyncAlarms = async () => {
+    const res = await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, user?.id);
+    setStatusMessage(`Synced ${res.totalScheduled} upcoming alarm(s) to this device.`);
   };
 
-  const handleSyncAlarmsNow = async () => {
-    const res = await AlarmSyncEngine.syncTodayAlarmsToNative(
-      patients,
-      todayDoses
-    );
-    setSyncStatusText(
-      `Synced ${res.totalScheduled} alarm slots across ${res.patientsSynced.length} family profiles.`
-    );
-    setTimeout(() => setSyncStatusText(null), 4000);
+  const handleConfirmLogout = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out of MedTracker?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
+    ]);
   };
+
+  const allPermissionsOk =
+    notificationGranted !== false &&
+    exactAlarmGranted !== false &&
+    batteryIgnored !== false;
+
+  const initials = (user?.name || user?.email || 'M')
+    .trim()
+    .charAt(0)
+    .toUpperCase();
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerSub}>FAMILY DASHBOARD & DIAGNOSTICS</Text>
-        <Text style={styles.title}>Alarm Health</Text>
-      </View>
-
-      {/* SECTION 1: ALL-IN-ONE FAMILY CARETAKER DASHBOARD */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <Users size={16} color={colors.primary} />
-          <Text style={styles.sectionHeading}>FAMILY TODAY OVERVIEW</Text>
-        </View>
-
-        {patients.map((pat) => {
-          const patDoses = todayDoses.filter((d) => d.patientId === pat.id);
-          const taken = patDoses.filter((d) => d.status === 'taken').length;
-          const due = patDoses.filter((d) => d.status === 'due').length;
-          const total = patDoses.length;
-          const progressPercent = total > 0 ? (taken / total) * 100 : 0;
-
-          return (
-            <Card key={pat.id} style={styles.familyCard}>
-              <View style={styles.familyCardHeader}>
-                <View style={styles.patientAvatarGroup}>
-                  <View
-                    style={[
-                      styles.avatarCircle,
-                      { backgroundColor: pat.colour || colors.primary },
-                    ]}
-                  >
-                    <Text style={styles.avatarInitial}>
-                      {pat.name.charAt(0)}
-                    </Text>
-                  </View>
-                  <View style={styles.patientNameCol}>
-                    <Text style={styles.patientName}>{pat.name}</Text>
-                    <Text style={styles.patientSub}>
-                      {total === 0
-                        ? 'No medicines scheduled'
-                        : `${taken}/${total} Taken • ${due} Due Now`}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Alarm Switch for this phone */}
-                <View style={styles.alarmToggleCol}>
-                  <Text style={styles.alarmToggleLabel}>Alarms</Text>
-                  <Switch
-                    value={pat.alarmsEnabledOnThisDevice}
-                    onValueChange={() => toggleDeviceAlarm(pat.id)}
-                    trackColor={{ false: '#CBD5E1', true: colors.primaryLight }}
-                    thumbColor={
-                      pat.alarmsEnabledOnThisDevice ? colors.primary : '#F1F5F9'
-                    }
-                  />
-                </View>
-              </View>
-
-              {/* Mini Progress Bar */}
-              {total > 0 && (
-                <View style={styles.progressBarTrack}>
-                  <View
-                    style={[
-                      styles.progressBarFill,
-                      { width: `${progressPercent}%` },
-                      due > 0 && styles.progressBarDue,
-                    ]}
-                  />
-                </View>
-              )}
-
-              {/* Quick Jump Action */}
-              <TouchableOpacity
-                style={styles.viewTimelineBtn}
-                onPress={() => selectPatient(pat.id)}
-              >
-                <Text style={styles.viewTimelineText}>
-                  View {pat.name.split(' ')[0]}'s Timeline
-                </Text>
-                <ChevronRight size={14} color={colors.primary} />
-              </TouchableOpacity>
-            </Card>
-          );
-        })}
-      </View>
-
-      {/* SECTION 2: ANDROID 14/15 HARDWARE ALARM DIAGNOSTICS */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <ShieldCheck size={16} color={colors.primary} />
-          <Text style={styles.sectionHeading}>
-            ANDROID ALARM RELIABILITY CHECKLIST
-          </Text>
-        </View>
-
-        {/* Diagnostic 1: Exact Alarms */}
-        <Card style={styles.diagCard}>
-          <View style={styles.diagRow}>
-            <View style={styles.diagIconCol}>
-              <Clock
-                size={20}
-                color={exactAlarmGranted ? colors.statusTaken : '#D97706'}
-              />
+      {/* SECTION 1: PROFILE HEADER CARD */}
+      <Card style={styles.profileCard}>
+        <View style={styles.profileRow}>
+          {user?.avatarUrl ? (
+            <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
+          ) : (
+            <View style={styles.avatarFallback}>
+              <Text style={styles.avatarInitials}>{initials}</Text>
             </View>
-            <View style={styles.diagInfoCol}>
-              <Text style={styles.diagTitle}>Exact Alarm Access</Text>
-              <Text style={styles.diagDesc}>
-                Allows reminders to ring at the exact scheduled minute, even
-                when the device is locked in Doze mode.
-              </Text>
-              <View style={styles.diagStatusBadgeRow}>
-                <View
-                  style={[
-                    styles.statusPill,
-                    exactAlarmGranted ? styles.pillGreen : styles.pillAmber,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      exactAlarmGranted
-                        ? styles.pillTextGreen
-                        : styles.pillTextAmber,
-                    ]}
-                  >
-                    {exactAlarmGranted ? 'Enabled' : 'Action Needed'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-            {!exactAlarmGranted && (
-              <TouchableOpacity
-                style={styles.fixBtn}
-                onPress={handleRequestExactAlarm}
-              >
-                <Text style={styles.fixBtnText}>Settings</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </Card>
-
-        {/* Diagnostic 2: Notifications */}
-        <Card style={styles.diagCard}>
-          <View style={styles.diagRow}>
-            <View style={styles.diagIconCol}>
-              <Bell
-                size={20}
-                color={notificationGranted ? colors.statusTaken : '#DC2626'}
-              />
-            </View>
-            <View style={styles.diagInfoCol}>
-              <Text style={styles.diagTitle}>Push Notifications</Text>
-              <Text style={styles.diagDesc}>
-                Required to display full-screen alarm dialogs and dose action
-                buttons.
-              </Text>
-              <View style={styles.diagStatusBadgeRow}>
-                <View
-                  style={[
-                    styles.statusPill,
-                    notificationGranted ? styles.pillGreen : styles.pillRed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      notificationGranted
-                        ? styles.pillTextGreen
-                        : styles.pillTextRed,
-                    ]}
-                  >
-                    {notificationGranted ? 'Granted' : 'Permission Missing'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-            {!notificationGranted && (
-              <TouchableOpacity
-                style={styles.fixBtn}
-                onPress={handleRequestNotification}
-              >
-                <Text style={styles.fixBtnText}>Allow</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </Card>
-
-        {/* Diagnostic 3: Battery Optimization */}
-        <Card style={styles.diagCard}>
-          <View style={styles.diagRow}>
-            <View style={styles.diagIconCol}>
-              <Battery
-                size={20}
-                color={batteryIgnored ? colors.statusTaken : '#D97706'}
-              />
-            </View>
-            <View style={styles.diagInfoCol}>
-              <Text style={styles.diagTitle}>Battery Optimization Whitelist</Text>
-              <Text style={styles.diagDesc}>
-                Prevents Android from freezing CareTracker background processes
-                overnight.
-              </Text>
-              <View style={styles.diagStatusBadgeRow}>
-                <View
-                  style={[
-                    styles.statusPill,
-                    batteryIgnored ? styles.pillGreen : styles.pillAmber,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      batteryIgnored
-                        ? styles.pillTextGreen
-                        : styles.pillTextAmber,
-                    ]}
-                  >
-                    {batteryIgnored ? 'Unrestricted' : 'Optimized (May Delay)'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-            {!batteryIgnored && (
-              <TouchableOpacity
-                style={styles.fixBtn}
-                onPress={handleRequestBatteryWhitelist}
-              >
-                <Text style={styles.fixBtnText}>Disable</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </Card>
-      </View>
-
-      {/* SECTION 3: OEM PHONE BRAND SETTINGS GUIDE */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <Smartphone size={16} color={colors.primary} />
-          <Text style={styles.sectionHeading}>
-            PHONE BRAND BACKGROUND PERMISSIONS
-          </Text>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.oemTabsRow}
-        >
-          {Object.keys(OEM_GUIDES).map((key) => {
-            const isSelected = selectedOem === key;
-            return (
-              <TouchableOpacity
-                key={key}
-                style={[
-                  styles.oemTab,
-                  isSelected && styles.oemTabSelected,
-                ]}
-                onPress={() => setSelectedOem(key)}
-              >
-                <Text
-                  style={[
-                    styles.oemTabText,
-                    isSelected && styles.oemTabTextSelected,
-                  ]}
-                >
-                  {OEM_GUIDES[key].name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        <Card style={styles.oemGuideCard}>
-          <Text style={styles.oemGuideTitle}>
-            {OEM_GUIDES[selectedOem].name} Configuration:
-          </Text>
-          {OEM_GUIDES[selectedOem].steps.map((step, idx) => (
-            <View key={idx} style={styles.oemStepRow}>
-              <View style={styles.oemStepBadge}>
-                <Text style={styles.oemStepNum}>{idx + 1}</Text>
-              </View>
-              <Text style={styles.oemStepText}>{step}</Text>
-            </View>
-          ))}
-          <TouchableOpacity
-            style={styles.oemActionBtn}
-            onPress={handleRequestBatteryWhitelist}
-          >
-            <Battery size={14} color={colors.primary} />
-            <Text style={styles.oemActionBtnText}>
-              Open Android Battery Whitelist Prompt
+          )}
+          <View style={styles.profileInfo}>
+            <Text style={styles.profileName} numberOfLines={1}>
+              {user?.name || 'MedTracker User'}
             </Text>
+            <Text style={styles.profileEmail} numberOfLines={1}>
+              {user?.email || user?.phone || 'Signed in with Google'}
+            </Text>
+            <View style={styles.rolePill}>
+              <Text style={styles.rolePillText}>
+                Caretaker & Patient • {patients.length} Profile{patients.length === 1 ? '' : 's'}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
+            <LogOut size={16} color="#DC2626" />
           </TouchableOpacity>
-        </Card>
-      </View>
+        </View>
+      </Card>
 
-      {/* SECTION 3B: SAVED PLACES (GEOFENCING REMINDERS) */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <MapPin size={16} color={colors.primary} />
-          <Text style={styles.sectionHeading}>
-            SAVED PLACES (GEOFENCE REMINDERS)
-          </Text>
+      {/* SECTION 2: ALARM & SOUND SETTINGS */}
+      <Text style={styles.sectionHeading}>ALARM & SOUND SETTINGS</Text>
+      <Card style={styles.settingsCard}>
+        {/* Alarm Ringtone Row */}
+        <View style={styles.ringtoneRow}>
+          <View style={styles.ringtoneIconBox}>
+            <Volume2 size={18} color={colors.primary} />
+          </View>
+          <View style={styles.ringtoneTextCol}>
+            <Text style={styles.rowTitle}>Alarm Ringtone</Text>
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {soundConfig.title || 'Default Alarm (System)'}
+            </Text>
+          </View>
+          <View style={styles.ringtoneActions}>
+            {soundConfig.mode === 'custom' && (
+              <TouchableOpacity style={styles.resetBtn} onPress={handleResetRingtone}>
+                <Text style={styles.resetBtnText}>Reset</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.changeBtn} onPress={handleChangeRingtone}>
+              <Text style={styles.changeBtnText}>Change</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <Card style={styles.oemGuideCard}>
-          <Text style={styles.testCardTitle}>Home & Clinic Arrival Alerts</Text>
-          <Text style={styles.testCardDesc}>
-            Save your Home (150m radius) or Clinic (200m radius) to trigger a
-            reminder when arriving with pending medicines.
-          </Text>
+        <View style={styles.divider} />
 
-          <View style={styles.placeToggleRow}>
-            {(['home', 'clinic'] as SavedPlaceId[]).map((id) => (
-              <TouchableOpacity
-                key={id}
-                style={[
-                  styles.oemTab,
-                  placeType === id && styles.oemTabSelected,
-                ]}
-                onPress={() => setPlaceType(id)}
-              >
-                <Text
-                  style={[
-                    styles.oemTabText,
-                    placeType === id && styles.oemTabTextSelected,
-                  ]}
-                >
-                  {id === 'home' ? 'Home (150m)' : 'Clinic (200m)'}
-                </Text>
+        {/* Compact Permission Pills */}
+        <View style={styles.permSection}>
+          <View style={styles.permHeaderRow}>
+            <Text style={styles.permHeading}>Device Permissions</Text>
+            {!allPermissionsOk && (
+              <TouchableOpacity style={styles.fixAllBtn} onPress={handleFixPermissions}>
+                <ShieldAlert size={13} color="#FFFFFF" />
+                <Text style={styles.fixAllBtnText}>Fix Permissions</Text>
               </TouchableOpacity>
+            )}
+          </View>
+          <View style={styles.permPillsRow}>
+            <View style={[styles.permPill, notificationGranted ? styles.pillOk : styles.pillWarn]}>
+              <Bell size={12} color={notificationGranted ? '#15803D' : '#B45309'} />
+              <Text style={[styles.permPillText, notificationGranted ? styles.textOk : styles.textWarn]}>
+                Notifications
+              </Text>
+            </View>
+            <View style={[styles.permPill, exactAlarmGranted ? styles.pillOk : styles.pillWarn]}>
+              <Clock size={12} color={exactAlarmGranted ? '#15803D' : '#B45309'} />
+              <Text style={[styles.permPillText, exactAlarmGranted ? styles.textOk : styles.textWarn]}>
+                Exact Alarms
+              </Text>
+            </View>
+            <View style={[styles.permPill, batteryIgnored ? styles.pillOk : styles.pillWarn]}>
+              <Battery size={12} color={batteryIgnored ? '#15803D' : '#B45309'} />
+              <Text style={[styles.permPillText, batteryIgnored ? styles.textOk : styles.textWarn]}>
+                Unrestricted Battery
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.divider} />
+
+        {/* Test Alarm & Sync Row */}
+        <View style={styles.actionButtonsRow}>
+          <View style={styles.flexOne}>
+            <AppButton
+              title={isTestingAlarm ? 'Ringing...' : 'Test Alarm'}
+              onPress={handleTestAlarm}
+              size="md"
+            />
+          </View>
+          <TouchableOpacity style={styles.syncChipBtn} onPress={handleSyncAlarms}>
+            <RefreshCw size={15} color={colors.primary} />
+            <Text style={styles.syncChipText}>Sync Alarms</Text>
+          </TouchableOpacity>
+        </View>
+
+        {statusMessage && (
+          <View style={styles.noticeBanner}>
+            <CheckCircle2 size={14} color="#15803D" />
+            <Text style={styles.noticeText}>{statusMessage}</Text>
+          </View>
+        )}
+      </Card>
+
+      {/* SECTION 3: COLLAPSIBLE DEVICE BATTERY GUIDE */}
+      <Card style={styles.accordionCard}>
+        <TouchableOpacity
+          style={styles.accordionHeader}
+          activeOpacity={0.75}
+          onPress={() => setIsBatteryGuideOpen((v) => !v)}
+        >
+          <View style={styles.accordionTitleRow}>
+            <Smartphone size={17} color={colors.primary} />
+            <Text style={styles.accordionTitle}>Device Battery & Autostart Guide</Text>
+          </View>
+          {isBatteryGuideOpen ? (
+            <ChevronUp size={18} color={colors.textSecondary} />
+          ) : (
+            <ChevronDown size={18} color={colors.textSecondary} />
+          )}
+        </TouchableOpacity>
+
+        {isBatteryGuideOpen && (
+          <View style={styles.accordionBody}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.oemTabsRow}
+            >
+              {Object.keys(OEM_GUIDES).map((key) => {
+                const active = selectedOem === key;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    style={[styles.oemTab, active && styles.oemTabSelected]}
+                    onPress={() => setSelectedOem(key)}
+                  >
+                    <Text style={[styles.oemTabText, active && styles.oemTabTextSelected]}>
+                      {OEM_GUIDES[key].name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {OEM_GUIDES[selectedOem].steps.map((step, idx) => (
+              <View key={idx} style={styles.oemStepRow}>
+                <View style={styles.oemStepBadge}>
+                  <Text style={styles.oemStepNum}>{idx + 1}</Text>
+                </View>
+                <Text style={styles.oemStepText}>{step}</Text>
+              </View>
             ))}
-          </View>
 
-          <View style={styles.coordsRow}>
-            <View style={styles.coordInput}>
-              <AppInput
-                label="Latitude"
-                value={placeLat}
-                onChangeText={setPlaceLat}
-                keyboardType="numeric"
-              />
-            </View>
-            <View style={styles.coordInput}>
-              <AppInput
-                label="Longitude"
-                value={placeLng}
-                onChangeText={setPlaceLng}
-                keyboardType="numeric"
-              />
-            </View>
+            <TouchableOpacity
+              style={styles.batteryPromptBtn}
+              onPress={() => {
+                NativeAlarmService.requestIgnoreBatteryOptimization();
+                setTimeout(() => checkDiagnostics(), 1000);
+              }}
+            >
+              <Battery size={14} color={colors.primary} />
+              <Text style={styles.batteryPromptText}>Open Battery Whitelist Prompt</Text>
+            </TouchableOpacity>
           </View>
+        )}
+      </Card>
 
-          <View style={styles.testButtonsRow}>
-            <View style={styles.testBtnWrapper}>
-              <AppButton
-                title="Save Place"
-                size="md"
+      {/* SECTION 4: ADVANCED — SAVED PLACES (COLLAPSIBLE) */}
+      <Card style={styles.accordionCard}>
+        <TouchableOpacity
+          style={styles.accordionHeader}
+          activeOpacity={0.75}
+          onPress={() => setIsAdvancedOpen((v) => !v)}
+        >
+          <View style={styles.accordionTitleRow}>
+            <MapPin size={17} color={colors.primary} />
+            <Text style={styles.accordionTitle}>Advanced: Saved Places (Geofence)</Text>
+          </View>
+          {isAdvancedOpen ? (
+            <ChevronUp size={18} color={colors.textSecondary} />
+          ) : (
+            <ChevronDown size={18} color={colors.textSecondary} />
+          )}
+        </TouchableOpacity>
+
+        {isAdvancedOpen && (
+          <View style={styles.accordionBody}>
+            <Text style={styles.rowSub}>
+              Trigger an arrival reminder at Home (150m) or Clinic (200m) when doses are pending.
+            </Text>
+            <View style={styles.placeToggleRow}>
+              {(['home', 'clinic'] as SavedPlaceId[]).map((id) => (
+                <TouchableOpacity
+                  key={id}
+                  style={[styles.oemTab, placeType === id && styles.oemTabSelected]}
+                  onPress={() => setPlaceType(id)}
+                >
+                  <Text style={[styles.oemTabText, placeType === id && styles.oemTabTextSelected]}>
+                    {id === 'home' ? 'Home (150m)' : 'Clinic (200m)'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={styles.coordsRow}>
+              <View style={styles.flexOne}>
+                <AppInput
+                  label="Latitude"
+                  value={placeLat}
+                  onChangeText={setPlaceLat}
+                  keyboardType="numeric"
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <AppInput
+                  label="Longitude"
+                  value={placeLng}
+                  onChangeText={setPlaceLng}
+                  keyboardType="numeric"
+                />
+              </View>
+            </View>
+
+            <View style={styles.actionButtonsRow}>
+              <View style={styles.flexOne}>
+                <AppButton
+                  title="Save Place"
+                  size="md"
+                  onPress={async () => {
+                    const perms = await requestLocationPermissions();
+                    const lat = parseFloat(placeLat);
+                    const lng = parseFloat(placeLng);
+                    if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+                    const updated = await savePlace({
+                      id: placeType,
+                      label: placeType === 'home' ? 'Home' : 'Clinic / Hospital',
+                      latitude: lat,
+                      longitude: lng,
+                      radiusMeters: DEFAULT_RADIUS_METERS[placeType],
+                    });
+                    setSavedPlaces(updated);
+                    setGeofenceStatus(
+                      `Saved ${placeType}. Location: ${perms.fineGranted ? 'Allowed' : 'Denied'}.`
+                    );
+                  }}
+                />
+              </View>
+              <TouchableOpacity
+                style={styles.syncChipBtn}
                 onPress={async () => {
-                  const perms = await requestLocationPermissions();
                   const lat = parseFloat(placeLat);
                   const lng = parseFloat(placeLng);
-                  if (Number.isNaN(lat) || Number.isNaN(lng)) {
-                    setGeofenceStatus('Enter valid latitude and longitude.');
-                    return;
-                  }
-                  const updated = await savePlace({
-                    id: placeType,
-                    label: placeType === 'home' ? 'Home' : 'Clinic / Hospital',
-                    latitude: lat,
-                    longitude: lng,
-                    radiusMeters: DEFAULT_RADIUS_METERS[placeType],
-                  });
-                  setSavedPlaces(updated);
+                  if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+                  const matched = await checkGeofenceArrivalAndNotify(lat, lng, todayDoses, true);
                   setGeofenceStatus(
-                    `Saved ${placeType} (${DEFAULT_RADIUS_METERS[placeType]}m). Location permission: ${perms.fineGranted ? 'Granted' : 'Denied'}.`
+                    matched ? `Triggered arrival alert for ${matched.label}.` : 'No pending doses.'
                   );
                 }}
-              />
-            </View>
-            <TouchableOpacity
-              style={styles.stopBtn}
-              onPress={async () => {
-                const lat = parseFloat(placeLat);
-                const lng = parseFloat(placeLng);
-                if (Number.isNaN(lat) || Number.isNaN(lng)) return;
-                const matched = await checkGeofenceArrivalAndNotify(
-                  lat,
-                  lng,
-                  todayDoses,
-                  true
-                );
-                setGeofenceStatus(
-                  matched
-                    ? `Triggered arrival alert for ${matched.label}.`
-                    : 'No pending doses or outside saved radius.'
-                );
-              }}
-            >
-              <Text style={styles.stopBtnText}>Test Arrival</Text>
-            </TouchableOpacity>
-          </View>
-
-          {savedPlaces.length > 0 && (
-            <Text style={styles.savedPlacesSummary}>
-              Saved: {savedPlaces.map((p) => `${p.label} (${p.radiusMeters}m)`).join(', ')}
-            </Text>
-          )}
-          {geofenceStatus && (
-            <View style={styles.syncNotice}>
-              <CheckCircle2 size={14} color={colors.statusTaken} />
-              <Text style={styles.syncNoticeText}>{geofenceStatus}</Text>
-            </View>
-          )}
-        </Card>
-      </View>
-
-      {/* SECTION 4: HARDWARE TEST & SYNC TOOLS */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <Volume2 size={16} color={colors.primary} />
-          <Text style={styles.sectionHeading}>HARDWARE ALARM TEST</Text>
-        </View>
-
-        <Card style={styles.testCard}>
-          <Text style={styles.testCardTitle}>Alarm Ringtone & Hardware Test</Text>
-          <Text style={styles.testCardDesc}>
-            Choose your default alarm sound and verify Notifee ringtone &
-            vibration output.
-          </Text>
-
-          <View style={styles.placeToggleRow}>
-            {(
-              [
-                { key: 'caretracker_alarm', label: 'Default Chime' },
-                { key: 'loud_siren', label: 'Loud Siren' },
-              ] as { key: AlarmSoundKey; label: string }[]
-            ).map((opt) => (
-              <TouchableOpacity
-                key={opt.key}
-                style={[
-                  styles.oemTab,
-                  soundMode === opt.key && styles.oemTabSelected,
-                ]}
-                onPress={async () => {
-                  setSoundMode(opt.key);
-                  setCustomRingtoneTitle(null);
-                  await setPreferredAlarmSound(opt.key);
-                  await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses);
-                }}
               >
-                <Text
-                  style={[
-                    styles.oemTabText,
-                    soundMode === opt.key && styles.oemTabTextSelected,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
+                <Text style={styles.syncChipText}>Test</Text>
               </TouchableOpacity>
-            ))}
+            </View>
 
-            <TouchableOpacity
-              style={[
-                styles.oemTab,
-                soundMode === 'custom' && styles.oemTabSelected,
-              ]}
-              onPress={async () => {
-                const picked = await pickAlarmRingtone();
-                if (!picked) return;
-                setSoundMode('custom');
-                setCustomRingtoneTitle(picked.title);
-                await setCustomAlarmRingtone(picked.uri, picked.title);
-                const res = await AlarmSyncEngine.syncTodayAlarmsToNative(
-                  patients,
-                  todayDoses
-                );
-                setSyncStatusText(
-                  `Ringtone "${picked.title}" set & ${res.totalScheduled} alarm(s) synced.`
-                );
-              }}
-            >
-              <Text
-                style={[
-                  styles.oemTabText,
-                  soundMode === 'custom' && styles.oemTabTextSelected,
-                ]}
-              >
-                {soundMode === 'custom' && customRingtoneTitle
-                  ? `Phone: ${customRingtoneTitle}`
-                  : 'Choose Phone Ringtone'}
+            {savedPlaces.length > 0 && (
+              <Text style={styles.savedPlacesText}>
+                Saved: {savedPlaces.map((p) => `${p.label} (${p.radiusMeters}m)`).join(', ')}
               </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.testButtonsRow}>
-            <View style={styles.testBtnWrapper}>
-              <AppButton
-                title={isTestingAlarm ? 'Testing Ringtone...' : 'Test Ring (10s)'}
-                onPress={handleTestRing}
-                size="md"
-              />
-            </View>
-
-            {isTestingAlarm && (
-              <TouchableOpacity
-                style={styles.stopBtn}
-                onPress={handleStopRing}
-              >
-                <Text style={styles.stopBtnText}>Stop Sound</Text>
-              </TouchableOpacity>
+            )}
+            {geofenceStatus && (
+              <View style={styles.noticeBanner}>
+                <CheckCircle2 size={14} color="#15803D" />
+                <Text style={styles.noticeText}>{geofenceStatus}</Text>
+              </View>
             )}
           </View>
-
-          {/* Sync Local Doses to AlarmManager */}
-          <TouchableOpacity
-            style={styles.syncEngineBtn}
-            onPress={handleSyncAlarmsNow}
-          >
-            <RefreshCw size={14} color={colors.primary} />
-            <Text style={styles.syncEngineBtnText}>
-              Sync Upcoming Alarms to Device
-            </Text>
-          </TouchableOpacity>
-
-          {syncStatusText && (
-            <View style={styles.syncNotice}>
-              <CheckCircle2 size={14} color={colors.statusTaken} />
-              <Text style={styles.syncNoticeText}>{syncStatusText}</Text>
-            </View>
-          )}
-        </Card>
-      </View>
+        )}
+      </Card>
     </ScrollView>
   );
 }
+
+export const AlarmHealthScreen = ProfileScreen;
 
 const styles = StyleSheet.create({
   container: {
@@ -743,293 +506,212 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: 70,
   },
-  header: {
-    marginBottom: spacing.md,
+  profileCard: {
+    padding: spacing.md,
+    marginBottom: spacing.lg,
   },
-  headerSub: {
-    fontSize: 11,
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  avatarImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+  },
+  avatarFallback: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitials: {
+    color: '#FFFFFF',
+    fontSize: 20,
     fontWeight: '800',
-    color: colors.primary,
-    letterSpacing: 0.6,
   },
-  title: {
-    fontSize: 22,
+  profileInfo: {
+    flex: 1,
+  },
+  profileName: {
+    fontSize: 17,
     fontWeight: '800',
     color: colors.textPrimary,
   },
-  section: {
-    marginBottom: spacing.xl,
+  profileEmail: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: spacing.sm,
+  rolePill: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: borderRadius.full,
+  },
+  rolePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  logoutBtn: {
+    padding: 10,
+    borderRadius: borderRadius.md,
+    backgroundColor: '#FEF2F2',
   },
   sectionHeading: {
     fontSize: 11,
     fontWeight: '800',
     color: colors.textSecondary,
     letterSpacing: 0.6,
-  },
-  familyCard: {
     marginBottom: spacing.sm,
+  },
+  settingsCard: {
     padding: spacing.md,
+    marginBottom: spacing.md,
   },
-  familyCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  patientAvatarGroup: {
+  ringtoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    flex: 1,
   },
-  avatarCircle: {
+  ringtoneIconBox: {
     width: 38,
     height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitial: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  patientNameCol: {
-    flex: 1,
-  },
-  patientName: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.textPrimary,
-  },
-  patientSub: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  alarmToggleCol: {
-    alignItems: 'center',
-  },
-  alarmToggleLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.textMuted,
-    marginBottom: 2,
-  },
-  progressBarTrack: {
-    height: 6,
-    backgroundColor: colors.background,
-    borderRadius: 3,
-    overflow: 'hidden',
-    marginBottom: spacing.sm,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: colors.statusTaken,
-    borderRadius: 3,
-  },
-  progressBarDue: {
-    backgroundColor: colors.statusDue,
-  },
-  viewTimelineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 4,
-    paddingTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: colors.divider,
-  },
-  viewTimelineText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  diagCard: {
-    marginBottom: spacing.sm,
-    padding: spacing.md,
-  },
-  diagRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  diagIconCol: {
-    marginTop: 2,
-  },
-  diagInfoCol: {
-    flex: 1,
-  },
-  diagTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.textPrimary,
-  },
-  diagDesc: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  diagStatusBadgeRow: {
-    marginTop: 6,
-  },
-  statusPill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  pillGreen: {
-    backgroundColor: '#DCFCE7',
-  },
-  pillAmber: {
-    backgroundColor: '#FEF3C7',
-  },
-  pillRed: {
-    backgroundColor: '#FEE2E2',
-  },
-  statusPillText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  pillTextGreen: {
-    color: '#166534',
-  },
-  pillTextAmber: {
-    color: '#92400E',
-  },
-  pillTextRed: {
-    color: '#991B1B',
-  },
-  fixBtn: {
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: borderRadius.sm,
-    alignSelf: 'center',
-  },
-  fixBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.primaryDark,
-  },
-  oemTabsRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: spacing.sm,
-  },
-  oemTab: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-  },
-  oemTabSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  oemTabText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-  },
-  oemTabTextSelected: {
-    color: '#FFFFFF',
-  },
-  oemGuideCard: {
-    padding: spacing.md,
-  },
-  oemGuideTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    marginBottom: spacing.sm,
-  },
-  oemStepRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    marginBottom: spacing.xs + 2,
-  },
-  oemStepBadge: {
-    width: 20,
-    height: 20,
     borderRadius: 10,
     backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 1,
   },
-  oemStepNum: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  oemStepText: {
-    fontSize: 13,
-    color: colors.textPrimary,
+  ringtoneTextCol: {
     flex: 1,
-    lineHeight: 18,
   },
-  testCard: {
-    padding: spacing.md,
-  },
-  testCardTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+  rowTitle: {
+    fontSize: 14,
+    fontWeight: '700',
     color: colors.textPrimary,
   },
-  testCardDesc: {
+  rowSub: {
     fontSize: 12,
     color: colors.textSecondary,
     marginTop: 2,
-    marginBottom: spacing.md,
   },
-  testButtonsRow: {
+  ringtoneActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 8,
   },
-  testBtnWrapper: {
+  resetBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  resetBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  changeBtn: {
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: borderRadius.md,
+  },
+  changeBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.cardBorder,
+    marginVertical: spacing.md,
+  },
+  permSection: {
+    gap: 8,
+  },
+  permHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  permHeading: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  fixAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#D97706',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.full,
+  },
+  fixAllBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  permPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  permPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+  },
+  pillOk: {
+    backgroundColor: '#DCFCE7',
+  },
+  pillWarn: {
+    backgroundColor: '#FEF3C7',
+  },
+  permPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  textOk: {
+    color: '#15803D',
+  },
+  textWarn: {
+    color: '#B45309',
+  },
+  actionButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  flexOne: {
     flex: 1,
   },
-  stopBtn: {
-    backgroundColor: '#FEE2E2',
+  syncChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primaryLight,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: borderRadius.md,
   },
-  stopBtnText: {
-    color: '#991B1B',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  syncEngineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: colors.primaryLight,
-    paddingVertical: 10,
-    borderRadius: borderRadius.md,
-    marginTop: spacing.md,
-  },
-  syncEngineBtnText: {
+  syncChipText: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.primary,
   },
-  syncNotice: {
+  noticeBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1038,41 +720,108 @@ const styles = StyleSheet.create({
     padding: spacing.xs + 2,
     borderRadius: borderRadius.sm,
   },
-  syncNoticeText: {
+  noticeText: {
+    flex: 1,
     fontSize: 12,
     fontWeight: '600',
     color: '#166534',
   },
-  oemActionBtn: {
+  accordionCard: {
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  accordionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  accordionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  accordionBody: {
+    marginTop: spacing.md,
+    gap: spacing.sm,
+  },
+  oemTabsRow: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  oemTab: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  oemTabSelected: {
+    backgroundColor: colors.primaryLight,
+    borderColor: colors.primaryBorder,
+  },
+  oemTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  oemTabTextSelected: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
+  oemStepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  oemStepBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  oemStepNum: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  oemStepText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.textSecondary,
+    lineHeight: 17,
+  },
+  batteryPromptBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
     paddingVertical: 10,
     borderRadius: borderRadius.md,
     backgroundColor: colors.primaryLight,
   },
-  oemActionBtnText: {
+  batteryPromptText: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.primary,
   },
   placeToggleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
-    marginBottom: spacing.sm,
   },
   coordsRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  coordInput: {
-    flex: 1,
-  },
-  savedPlacesSummary: {
-    marginTop: spacing.sm,
+  savedPlacesText: {
     fontSize: 12,
     color: colors.textSecondary,
     fontWeight: '600',

@@ -7,75 +7,56 @@ import notifee, {
   TriggerType,
 } from '@notifee/react-native';
 import { PersistentStorage } from '../storage/persistentStorage';
+import { getDefaultAlarmRingtone } from './ringtonePickerService';
 
-export type AlarmSoundKey = 'caretracker_alarm' | 'loud_siren';
-export type AlarmSoundMode = AlarmSoundKey | 'custom';
+export type AlarmSoundMode = 'system_default' | 'custom';
 
 export interface AlarmSoundConfig {
   mode: AlarmSoundMode;
   uri?: string;
   title?: string;
-  channelVersion?: number;
+  channelVersion: number;
 }
 
-export const PRE_REMINDER_CHANNEL_ID = 'dose_pre_reminder';
+export const PRE_REMINDER_CHANNEL_ID = 'dose_pre_reminder_v1';
 export const CARETAKER_ALERTS_CHANNEL_ID = 'caretaker_alerts';
 const LEGACY_CLEARED_KEY = 'legacy_kotlin_alarms_cleared_v1';
-const SOUND_PREF_KEY = 'alarm_sound_preference_v1';
-
-export function resolveChannelDetails(config: AlarmSoundConfig): {
-  channelId: string;
-  sound: string;
-  channelName: string;
-} {
-  if (config.mode === 'custom' && config.uri) {
-    const version = config.channelVersion || 1;
-    return {
-      channelId: `caretracker_alarm_custom_v${version}`,
-      sound: config.uri,
-      channelName: `Medicine Alarms (${config.title || 'Custom'})`,
-    };
-  }
-  const key: AlarmSoundKey = config.mode === 'loud_siren' ? 'loud_siren' : 'caretracker_alarm';
-  return {
-    channelId: `dose_alarm_${key}`,
-    sound: key,
-    channelName: key === 'loud_siren' ? 'Medicine Alarms (Loud Siren)' : 'Medicine Alarms',
-  };
-}
+const SOUND_PREF_KEY = 'alarm_sound_preference_v2';
 
 export async function getAlarmSoundConfig(): Promise<AlarmSoundConfig> {
   const saved = await PersistentStorage.getItem(SOUND_PREF_KEY);
-  if (!saved) return { mode: 'caretracker_alarm' };
-  if (saved === 'loud_siren' || saved === 'caretracker_alarm') {
-    return { mode: saved };
-  }
-  try {
-    const parsed = JSON.parse(saved) as AlarmSoundConfig;
-    if (parsed?.mode === 'custom' && parsed.uri) return parsed;
-    if (parsed?.mode === 'loud_siren' || parsed?.mode === 'caretracker_alarm') {
-      return { mode: parsed.mode, channelVersion: parsed.channelVersion };
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved) as AlarmSoundConfig;
+      if (parsed?.mode === 'custom' && parsed.uri) {
+        return {
+          mode: 'custom',
+          uri: parsed.uri,
+          title: parsed.title || 'Phone Ringtone',
+          channelVersion: parsed.channelVersion || 1,
+        };
+      }
+      if (parsed?.mode === 'system_default') {
+        const def = await getDefaultAlarmRingtone();
+        return {
+          mode: 'system_default',
+          uri: def.uri,
+          title: def.title || 'Default Alarm (System)',
+          channelVersion: parsed.channelVersion || 1,
+        };
+      }
+    } catch {
+      // Fall through to system default
     }
-  } catch {
-    // Fallback to default
   }
-  return { mode: 'caretracker_alarm' };
-}
 
-export async function getPreferredAlarmSound(): Promise<AlarmSoundKey> {
-  const cfg = await getAlarmSoundConfig();
-  return cfg.mode === 'loud_siren' ? 'loud_siren' : 'caretracker_alarm';
-}
-
-export async function setPreferredAlarmSound(soundKey: AlarmSoundKey): Promise<AlarmSoundConfig> {
-  const current = await getAlarmSoundConfig();
-  const next: AlarmSoundConfig = {
-    mode: soundKey,
-    channelVersion: current.channelVersion || 0,
+  const def = await getDefaultAlarmRingtone();
+  return {
+    mode: 'system_default',
+    uri: def.uri,
+    title: def.title || 'Default Alarm (System)',
+    channelVersion: 1,
   };
-  await PersistentStorage.setItem(SOUND_PREF_KEY, JSON.stringify(next));
-  await ensureDoseChannels(next);
-  return next;
 }
 
 export async function setCustomAlarmRingtone(
@@ -83,12 +64,25 @@ export async function setCustomAlarmRingtone(
   title: string
 ): Promise<AlarmSoundConfig> {
   const current = await getAlarmSoundConfig();
-  const nextVersion = (current.channelVersion || 0) + 1;
   const next: AlarmSoundConfig = {
     mode: 'custom',
     uri,
     title,
-    channelVersion: nextVersion,
+    channelVersion: (current.channelVersion || 1) + 1,
+  };
+  await PersistentStorage.setItem(SOUND_PREF_KEY, JSON.stringify(next));
+  await ensureDoseChannels(next);
+  return next;
+}
+
+export async function resetAlarmRingtoneToDefault(): Promise<AlarmSoundConfig> {
+  const current = await getAlarmSoundConfig();
+  const def = await getDefaultAlarmRingtone();
+  const next: AlarmSoundConfig = {
+    mode: 'system_default',
+    uri: def.uri,
+    title: def.title || 'Default Alarm (System)',
+    channelVersion: (current.channelVersion || 1) + 1,
   };
   await PersistentStorage.setItem(SOUND_PREF_KEY, JSON.stringify(next));
   await ensureDoseChannels(next);
@@ -99,14 +93,21 @@ export async function ensureDoseChannels(
   configInput?: AlarmSoundConfig
 ): Promise<{ channelId: string; sound: string }> {
   const config = configInput ?? (await getAlarmSoundConfig());
-  const { channelId, sound, channelName } = resolveChannelDetails(config);
+  const version = config.channelVersion || 1;
+  const channelId = `caretracker_alarm_v${version}`;
+  const sound = config.uri || 'default';
+  const channelName =
+    config.mode === 'custom' && config.title
+      ? `Medicine Alarms (${config.title})`
+      : 'Medicine Alarms';
+
   if (Platform.OS !== 'android') return { channelId, sound };
 
   await notifee.createChannel({
     id: PRE_REMINDER_CHANNEL_ID,
     name: 'Upcoming Dose Pre-Reminders',
     importance: AndroidImportance.DEFAULT,
-    sound: 'soft_chime',
+    sound: 'default',
     vibration: false,
   });
 
@@ -123,7 +124,7 @@ export async function ensureDoseChannels(
     id: CARETAKER_ALERTS_CHANNEL_ID,
     name: 'Caretaker Alerts',
     importance: AndroidImportance.HIGH,
-    sound: 'caretracker_alarm',
+    sound: 'default',
     vibration: true,
   });
 
@@ -169,8 +170,7 @@ async function createTriggerWithFallback(
   };
   try {
     await notifee.createTriggerNotification(notification, exactTrigger);
-  } catch (err) {
-    console.warn('[NOTIFEE] Exact alarmManager trigger failed, falling back:', err);
+  } catch {
     await notifee.createTriggerNotification(notification, {
       type: TriggerType.TIMESTAMP,
       timestamp,
@@ -181,6 +181,26 @@ async function createTriggerWithFallback(
 export async function cancelPatientDoseAlarms(alarmId: string): Promise<void> {
   await notifee.cancelTriggerNotification(`pre_${alarmId}`).catch(() => {});
   await notifee.cancelTriggerNotification(alarmId).catch(() => {});
+}
+
+export async function cancelAllAlarmsForPatient(patientId: string): Promise<void> {
+  try {
+    const triggers = await notifee.getTriggerNotifications();
+    const toCancel = triggers
+      .filter(
+        (t) =>
+          t.notification?.data?.patientId === patientId ||
+          (t.notification?.id && t.notification.id.includes(patientId))
+      )
+      .map((t) => t.notification.id)
+      .filter((id): id is string => Boolean(id));
+
+    await Promise.all(
+      toCancel.map((id) => notifee.cancelTriggerNotification(id).catch(() => {}))
+    );
+  } catch {
+    // Ignore cleanup errors
+  }
 }
 
 export async function schedulePatientDoseAlarms(
@@ -205,7 +225,7 @@ export async function schedulePatientDoseAlarms(
         android: {
           channelId: PRE_REMINDER_CHANNEL_ID,
           importance: AndroidImportance.DEFAULT,
-          sound: 'soft_chime',
+          sound: 'default',
           color: input.patientColor,
           pressAction: { id: 'default' },
         },
@@ -274,7 +294,7 @@ export async function triggerInstantNotifeeAlarm(params?: {
 
   await notifee.displayNotification({
     id,
-    title: params?.title || 'CareTracker — Medicine Reminder',
+    title: params?.title || 'MedTracker — Medicine Reminder',
     body: params?.body || 'Time to take your scheduled medicines',
     data: {
       type: 'DOSE_ALARM',

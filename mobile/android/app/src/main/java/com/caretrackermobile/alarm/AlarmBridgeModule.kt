@@ -1,6 +1,7 @@
 package com.caretrackermobile.alarm
 
 import android.app.AlarmManager
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -260,6 +261,42 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
     }
 
     // Required for React Native event emitters
+    @ReactMethod
+    fun openTimePicker(initialHour: Int, initialMinute: Int, promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "Current activity is unavailable")
+            return
+        }
+
+        activity.runOnUiThread {
+            var settled = false
+            val dialog = TimePickerDialog(
+                activity,
+                { _, selectedHour, selectedMinute ->
+                    if (!settled) {
+                        settled = true
+                        val map = Arguments.createMap().apply {
+                            putInt("hour", selectedHour)
+                            putInt("minute", selectedMinute)
+                        }
+                        promise.resolve(map)
+                    }
+                },
+                initialHour.coerceIn(0, 23),
+                initialMinute.coerceIn(0, 59),
+                false
+            )
+            dialog.setOnCancelListener {
+                if (!settled) {
+                    settled = true
+                    promise.resolve(null)
+                }
+            }
+            dialog.show()
+        }
+    }
+
     @ReactMethod
     fun addListener(eventName: String) {}
 

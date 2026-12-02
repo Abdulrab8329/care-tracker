@@ -84,6 +84,10 @@ export const updateMedicineSchema = z.object({
 
 export const updateScheduleSchema = scheduleItemSchema;
 
+export const syncSchedulesSchema = z.object({
+  schedules: z.array(scheduleItemSchema).min(1, 'At least one schedule is required'),
+});
+
 export const generateDosesSchema = z.object({
   daysAhead: z.number().int().min(1).max(30).default(7),
 });
@@ -96,6 +100,7 @@ export type ScheduleItemInput = z.infer<typeof scheduleItemSchema>;
 export type CreateMedicineInput = z.infer<typeof createMedicineSchema>;
 export type UpdateMedicineInput = z.infer<typeof updateMedicineSchema>;
 export type UpdateScheduleInput = z.infer<typeof updateScheduleSchema>;
+export type SyncSchedulesInput = z.infer<typeof syncSchedulesSchema>;
 export type GenerateDosesInput = z.infer<typeof generateDosesSchema>;
 export type ConfirmImageInput = z.infer<typeof confirmImageSchema>;
 

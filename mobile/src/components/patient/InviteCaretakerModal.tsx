@@ -28,6 +28,7 @@ interface InviteCaretakerModalProps {
 }
 
 const CARETAKER_RELATIONS = [
+  'Self (Patient)',
   'Daughter',
   'Son',
   'Spouse',
@@ -38,6 +39,8 @@ const CARETAKER_RELATIONS = [
 
 function mapRelationToBackend(rel: string): string {
   switch (rel) {
+    case 'Self (Patient)':
+      return 'SELF';
     case 'Daughter':
     case 'Son':
       return 'CHILD';

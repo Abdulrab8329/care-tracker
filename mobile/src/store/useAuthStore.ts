@@ -18,6 +18,7 @@ interface AuthState {
   initAuth: () => Promise<void>;
   setStep: (step: AuthStep) => void;
   loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
+  loginWithGoogleAndAcceptInvite: (code: string) => Promise<{ success: boolean; error?: string }>;
   requestOtp: (phone: string) => Promise<void>;
   verifyOtp: (code: string) => Promise<boolean>;
   registerWithInvite: (code: string, name: string, phone: string) => Promise<{ success: boolean; error?: string }>;
@@ -101,6 +102,56 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
         err?.response?.data?.error?.message ||
         err?.message ||
         'Unable to sign in with Google right now.';
+      return { success: false, error: msg };
+    }
+  },
+
+  loginWithGoogleAndAcceptInvite: async (code: string) => {
+    try {
+      const { idToken } = await signInWithGoogle();
+      const fcmToken = await getFcmTokenSafe();
+      const result = await AuthService.loginWithGoogle(
+        idToken,
+        'mobile-app-device-1',
+        fcmToken ?? undefined
+      );
+
+      if (!result?.user) {
+        return { success: false, error: 'Google login failed. Please try again.' };
+      }
+
+      await InvitationService.acceptInvitationByCode(code);
+
+      const loggedInUser: User = {
+        id: result.user.id,
+        email: result.user.email,
+        authProvider: result.user.authProvider,
+        avatarUrl: result.user.avatarUrl,
+        phone: result.user.phoneE164,
+        name: result.user.name || undefined,
+        isPhoneVerified: result.user.isPhoneVerified,
+        phoneVerifiedAt: result.user.phoneVerifiedAt,
+        createdAt: result.user.createdAt,
+      };
+
+      PersistentStorage.setItem('auth_user', JSON.stringify(loggedInUser)).catch(() => {});
+      syncFcmToken().catch(() => {});
+
+      set({
+        user: loggedInUser,
+        isAuthenticated: true,
+        currentStep: 'authenticated',
+      });
+
+      return { success: true };
+    } catch (err: any) {
+      if (err?.code === 'SIGN_IN_CANCELLED') {
+        return { success: false, error: 'Google Sign-In was cancelled.' };
+      }
+      const msg =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        'Unable to join with invitation code.';
       return { success: false, error: msg };
     }
   },

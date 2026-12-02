@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Alert,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import {
   Users,
@@ -25,6 +26,8 @@ import {
   Heart,
   Baby,
   User,
+  KeyRound,
+  X,
 } from 'lucide-react-native';
 import { usePatientManagement } from '../../hooks/usePatientManagement';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -32,9 +35,11 @@ import { usePatientStore } from '../../store/usePatientStore';
 import { Card } from '../../components/common/Card';
 import { PatientAvatar } from '../../components/common/PatientAvatar';
 import { AppButton } from '../../components/common/AppButton';
+import { AppInput } from '../../components/common/AppInput';
 import { PatientFormModal } from '../../components/patient/PatientFormModal';
 import { InviteCaretakerModal } from '../../components/patient/InviteCaretakerModal';
 import { EditProfileModal } from '../../components/patient/EditProfileModal';
+import { InvitationService } from '../../services/api/invitationService';
 import { Patient, PatientRelation } from '../../types/patient';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
@@ -68,6 +73,57 @@ export function FamilyScreen() {
   const [invitingForPatient, setInvitingForPatient] = useState<Patient | null>(null);
 
   const [isEditProfileModalVisible, setIsEditProfileModalVisible] = useState(false);
+
+  const [isJoinCodeModalVisible, setIsJoinCodeModalVisible] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinCodeError, setJoinCodeError] = useState('');
+  const [isJoiningWithCode, setIsJoiningWithCode] = useState(false);
+
+  const handleJoinCodeChange = (text: string) => {
+    let clean = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length > 8 && clean.startsWith('CT')) {
+      clean = clean.slice(2);
+    }
+    if (clean.length > 8) {
+      clean = clean.slice(0, 8);
+    }
+    if (clean.length > 4) {
+      setJoinCode(`CT-${clean.slice(0, 4)}-${clean.slice(4)}`);
+    } else if (clean.length > 0) {
+      setJoinCode(`CT-${clean}`);
+    } else {
+      setJoinCode('');
+    }
+    if (joinCodeError) setJoinCodeError('');
+  };
+
+  const handleJoinWithCode = async () => {
+    const raw = joinCode.replace(/[^A-Z0-9]/g, '');
+    if (raw.length < 8) {
+      setJoinCodeError('Enter a valid 8-character code (e.g. CT-8K4P-92MX)');
+      return;
+    }
+    setIsJoiningWithCode(true);
+    setJoinCodeError('');
+    try {
+      const res = await InvitationService.acceptInvitationByCode(joinCode);
+      await fetchLivePatients();
+      setIsJoinCodeModalVisible(false);
+      setJoinCode('');
+      Alert.alert(
+        'Joined Successfully',
+        `You are now connected to ${res.patient?.name || 'this family member'}'s medicine schedule.`
+      );
+    } catch (err: any) {
+      setJoinCodeError(
+        err?.response?.data?.error?.message ||
+          err?.message ||
+          'Invalid or expired invitation code'
+      );
+    } finally {
+      setIsJoiningWithCode(false);
+    }
+  };
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -181,14 +237,28 @@ export function FamilyScreen() {
           <Text style={styles.headerSub}>MANAGED PROFILES</Text>
           <Text style={styles.title}>Family Members & Care</Text>
         </View>
-        <AppButton
-          title="Add Member"
-          icon={<Plus size={16} color="#FFFFFF" strokeWidth={2.5} />}
-          size="sm"
-          fullWidth={false}
-          onPress={handleOpenAddPatient}
-          style={styles.addBtn}
-        />
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.joinCodeBtn}
+            activeOpacity={0.8}
+            onPress={() => {
+              setJoinCode('');
+              setJoinCodeError('');
+              setIsJoinCodeModalVisible(true);
+            }}
+          >
+            <KeyRound size={14} color={colors.primary} strokeWidth={2.3} />
+            <Text style={styles.joinCodeBtnText}>Join</Text>
+          </TouchableOpacity>
+          <AppButton
+            title="Add Member"
+            icon={<Plus size={16} color="#FFFFFF" strokeWidth={2.5} />}
+            size="sm"
+            fullWidth={false}
+            onPress={handleOpenAddPatient}
+            style={styles.addBtn}
+          />
+        </View>
       </View>
 
       {/* Patient Profiles List */}
@@ -408,6 +478,47 @@ export function FamilyScreen() {
           return ok;
         }}
       />
+
+      {/* Join with Invitation Code Modal */}
+      <Modal
+        visible={isJoinCodeModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsJoinCodeModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Join with Invitation Code</Text>
+              <TouchableOpacity
+                onPress={() => setIsJoinCodeModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalSub}>
+              Enter the 8-character code shared by your caretaker or family member.
+            </Text>
+            <AppInput
+              label="Invitation Code"
+              placeholder="CT-XXXX-XXXX"
+              value={joinCode}
+              onChangeText={handleJoinCodeChange}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={14}
+              error={joinCodeError}
+            />
+            <AppButton
+              title={isJoiningWithCode ? 'Joining...' : 'Join Profile'}
+              onPress={handleJoinWithCode}
+              disabled={isJoiningWithCode}
+              size="lg"
+            />
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -513,6 +624,60 @@ const styles = StyleSheet.create({
   headerTextContainer: {
     flex: 1,
     marginRight: spacing.xs,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  joinCodeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+  },
+  joinCodeBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    padding: spacing.xl,
+  },
+  modalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.xl,
+    padding: spacing.xl,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalSub: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    marginBottom: spacing.md,
+    lineHeight: 18,
   },
   headerSub: {
     fontSize: 11,

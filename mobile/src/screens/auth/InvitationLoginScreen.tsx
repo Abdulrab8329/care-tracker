@@ -26,14 +26,11 @@ import { spacing, borderRadius } from '../../theme/spacing';
 export function InvitationLoginScreen() {
   const insets = useSafeAreaInsets();
   const setStep = useAuthStore((s) => s.setStep);
-  const registerWithInvite = useAuthStore((s) => s.registerWithInvite);
+  const loginWithGoogleAndAcceptInvite = useAuthStore((s) => s.loginWithGoogleAndAcceptInvite);
 
   const [code, setCode] = useState('');
   const [isValidating, setIsValidating] = useState(false);
   const [validationResult, setValidationResult] = useState<InvitationValidationResult | null>(null);
-
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -77,11 +74,6 @@ export function InvitationLoginScreen() {
     try {
       const res = await InvitationService.validate(code);
       setValidationResult(res);
-      if (res.targetPhone) {
-        // Pre-fill phone if targeted
-        const cleanTarget = res.targetPhone.replace(/^\+91/, '');
-        setPhone(cleanTarget);
-      }
     } catch (err: any) {
       const msg = err.response?.data?.error?.message || err.message || 'Invalid or expired invitation code';
       setErrorMessage(msg);
@@ -91,27 +83,16 @@ export function InvitationLoginScreen() {
     }
   };
 
-  // Submit Registration
-  const handleSubmit = async () => {
-    if (!name.trim()) {
-      setErrorMessage('Please enter your name');
-      return;
-    }
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (cleanPhone.length < 10) {
-      setErrorMessage('Please enter a valid 10-digit mobile number');
-      return;
-    }
-
+  // Sign in with Google & accept invitation
+  const handleGoogleJoin = async () => {
     setIsSubmitting(true);
     setErrorMessage('');
 
-    const res = await registerWithInvite(code, name.trim(), cleanPhone);
+    const res = await loginWithGoogleAndAcceptInvite(code);
     if (!res.success) {
       setErrorMessage(res.error || 'Unable to join patient profile');
       setIsSubmitting(false);
     }
-    // On success, state flips to authenticated and navigation takes over automatically
   };
 
   return (
@@ -143,7 +124,7 @@ export function InvitationLoginScreen() {
                 activeOpacity={0.7}
               >
                 <ArrowLeft size={20} color={colors.textPrimary} />
-                <Text style={styles.backText}>Phone Login</Text>
+                <Text style={styles.backText}>Back to Sign In</Text>
               </TouchableOpacity>
             </View>
 
@@ -232,31 +213,13 @@ export function InvitationLoginScreen() {
                 </View>
               ) : null}
 
-              {/* Step 2 Inputs: Name & Phone */}
+              {/* Step 2: One-Tap Google Sign-In & Join */}
               {validationResult && (
                 <View style={styles.formSection}>
-                  <AppInput
-                    label="Your Full Name"
-                    placeholder="e.g. Kamala"
-                    value={name}
-                    onChangeText={setName}
-                    autoCapitalize="words"
-                  />
-
-                  <AppInput
-                    label="Your Mobile Number"
-                    prefix="+91"
-                    placeholder="Enter 10-digit number"
-                    keyboardType="phone-pad"
-                    maxLength={10}
-                    value={phone}
-                    onChangeText={setPhone}
-                  />
-
                   <AppButton
-                    title={isSubmitting ? 'Joining Profile...' : 'Join Profile & View Medicines'}
+                    title={isSubmitting ? 'Signing in & Joining...' : 'Continue with Google & Join'}
                     icon={!isSubmitting && <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />}
-                    onPress={handleSubmit}
+                    onPress={handleGoogleJoin}
                     disabled={isSubmitting}
                     size="lg"
                     style={styles.submitBtn}

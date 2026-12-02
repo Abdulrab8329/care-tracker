@@ -10,9 +10,8 @@ import { DoseService } from '../api/doseService';
 import { TokenStorage } from '../api/tokenStorage';
 import { PersistentStorage } from '../storage/persistentStorage';
 import {
-  AlarmSoundKey,
   ensureDoseChannels,
-  getPreferredAlarmSound,
+  getAlarmSoundConfig,
 } from './notifeeAlarmService';
 
 const OFFLINE_QUEUE_KEY = 'offline_dose_action_queue_v1';
@@ -82,9 +81,8 @@ export async function handleNotifeeActionEvent(event: Event): Promise<void> {
   }
 
   if (actionId === 'SNOOZE_10M') {
-    const soundKey =
-      (data.soundKey as AlarmSoundKey | undefined) || (await getPreferredAlarmSound());
-    const channelId = await ensureDoseChannels(soundKey);
+    const config = await getAlarmSoundConfig();
+    const { channelId, sound } = await ensureDoseChannels(config);
     const snoozeAt = Date.now() + 10 * 60 * 1000;
     const trigger: TimestampTrigger = {
       type: TriggerType.TIMESTAMP,
@@ -102,7 +100,7 @@ export async function handleNotifeeActionEvent(event: Event): Promise<void> {
           channelId,
           importance: AndroidImportance.HIGH,
           category: AndroidCategory.ALARM,
-          sound: soundKey,
+          sound,
           fullScreenAction: { id: 'default' },
           pressAction: { id: 'default' },
           actions: [

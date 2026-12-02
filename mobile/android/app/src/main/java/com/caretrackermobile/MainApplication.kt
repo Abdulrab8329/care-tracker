@@ -2,6 +2,7 @@ package com.caretrackermobile
 
 import android.app.Application
 import com.caretrackermobile.alarm.AlarmBridgePackage
+import com.caretrackermobile.alarm.RingtonePickerPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -16,6 +17,7 @@ class MainApplication : Application(), ReactApplication {
       packageList =
         PackageList(this).packages.apply {
           add(AlarmBridgePackage())
+          add(RingtonePickerPackage())
         },
     )
   }

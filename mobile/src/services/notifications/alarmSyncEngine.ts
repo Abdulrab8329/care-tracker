@@ -6,6 +6,7 @@ import {
   generateDeterministicNotificationId,
 } from './nativeAlarmService';
 import {
+  cancelPatientDoseAlarms,
   clearLegacyKotlinAlarmsOnce,
   schedulePatientDoseAlarms,
 } from './notifeeAlarmService';
@@ -33,6 +34,20 @@ export const AlarmSyncEngine = {
     const now = Date.now();
 
     for (const patient of eligiblePatients) {
+      // Cancel triggers for any already-acted doses (taken/skipped)
+      const actedGroups = groupDosesByTime(
+        todayDoses.filter(
+          (d) =>
+            d.patientId === patient.id &&
+            d.status !== 'due' &&
+            d.status !== 'upcoming'
+        )
+      );
+      for (const acted of actedGroups) {
+        const actedKey = `${patient.id}_${acted.scheduledTime.replace(/[^a-zA-Z0-9]/g, '')}`;
+        await cancelPatientDoseAlarms(`alarm_${actedKey}`);
+      }
+
       const patientDoses = todayDoses.filter(
         (d) =>
           d.patientId === patient.id &&

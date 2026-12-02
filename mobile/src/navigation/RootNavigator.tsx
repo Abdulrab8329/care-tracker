@@ -26,6 +26,7 @@ import {
   flushOfflineDoseActions,
   handleNotifeeActionEvent,
 } from '../services/notifications/alarmActionHandler';
+import { AlarmSyncEngine } from '../services/notifications/alarmSyncEngine';
 import { colors } from '../theme/colors';
 
 export function RootNavigator() {
@@ -37,8 +38,18 @@ export function RootNavigator() {
   const [currentTab, setCurrentTab] = useState<MainTabType>('today');
   const [isAddPatientModalVisible, setIsAddPatientModalVisible] = useState(false);
 
+  const patients = usePatientStore((s) => s.patients);
   const todayDoses = usePatientStore((s) => s.todayDoses);
   const { createPatient } = usePatientManagement();
+
+  // Auto-schedule T-5 min pre-reminders & exact Notifee alarms whenever patients or doses change
+  useEffect(() => {
+    if ((isAuthenticated || currentStep === 'authenticated') && patients.length > 0 && todayDoses.length > 0) {
+      AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses).catch((err) =>
+        console.warn('[ALARM SYNC] Auto-sync failed:', err)
+      );
+    }
+  }, [isAuthenticated, currentStep, patients, todayDoses]);
 
   // Restore authenticated session on app launch
   useEffect(() => {

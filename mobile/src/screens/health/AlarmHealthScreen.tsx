@@ -25,9 +25,12 @@ import { NativeAlarmService } from '../../services/notifications/nativeAlarmServ
 import { AlarmSyncEngine } from '../../services/notifications/alarmSyncEngine';
 import {
   AlarmSoundKey,
-  getPreferredAlarmSound,
+  AlarmSoundMode,
+  getAlarmSoundConfig,
+  setCustomAlarmRingtone,
   setPreferredAlarmSound,
 } from '../../services/notifications/notifeeAlarmService';
+import { pickAlarmRingtone } from '../../services/notifications/ringtonePickerService';
 import {
   checkGeofenceArrivalAndNotify,
   DEFAULT_RADIUS_METERS,
@@ -108,7 +111,8 @@ export function AlarmHealthScreen() {
   const [selectedOem, setSelectedOem] = useState<string>('xiaomi');
   const [syncStatusText, setSyncStatusText] = useState<string | null>(null);
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
-  const [soundKey, setSoundKey] = useState<AlarmSoundKey>('caretracker_alarm');
+  const [soundMode, setSoundMode] = useState<AlarmSoundMode>('caretracker_alarm');
+  const [customRingtoneTitle, setCustomRingtoneTitle] = useState<string | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
   const [placeType, setPlaceType] = useState<SavedPlaceId>('home');
   const [placeLat, setPlaceLat] = useState('12.9716');
@@ -116,7 +120,12 @@ export function AlarmHealthScreen() {
   const [geofenceStatus, setGeofenceStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    getPreferredAlarmSound().then(setSoundKey).catch(() => {});
+    getAlarmSoundConfig()
+      .then((cfg) => {
+        setSoundMode(cfg.mode);
+        setCustomRingtoneTitle(cfg.mode === 'custom' ? cfg.title || 'Phone Ringtone' : null);
+      })
+      .catch(() => {});
     getSavedPlaces().then(setSavedPlaces).catch(() => {});
   }, []);
 
@@ -630,23 +639,57 @@ export function AlarmHealthScreen() {
                 key={opt.key}
                 style={[
                   styles.oemTab,
-                  soundKey === opt.key && styles.oemTabSelected,
+                  soundMode === opt.key && styles.oemTabSelected,
                 ]}
                 onPress={async () => {
-                  setSoundKey(opt.key);
+                  setSoundMode(opt.key);
+                  setCustomRingtoneTitle(null);
                   await setPreferredAlarmSound(opt.key);
+                  await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses);
                 }}
               >
                 <Text
                   style={[
                     styles.oemTabText,
-                    soundKey === opt.key && styles.oemTabTextSelected,
+                    soundMode === opt.key && styles.oemTabTextSelected,
                   ]}
                 >
                   {opt.label}
                 </Text>
               </TouchableOpacity>
             ))}
+
+            <TouchableOpacity
+              style={[
+                styles.oemTab,
+                soundMode === 'custom' && styles.oemTabSelected,
+              ]}
+              onPress={async () => {
+                const picked = await pickAlarmRingtone();
+                if (!picked) return;
+                setSoundMode('custom');
+                setCustomRingtoneTitle(picked.title);
+                await setCustomAlarmRingtone(picked.uri, picked.title);
+                const res = await AlarmSyncEngine.syncTodayAlarmsToNative(
+                  patients,
+                  todayDoses
+                );
+                setSyncStatusText(
+                  `Ringtone "${picked.title}" set & ${res.totalScheduled} alarm(s) synced.`
+                );
+              }}
+            >
+              <Text
+                style={[
+                  styles.oemTabText,
+                  soundMode === 'custom' && styles.oemTabTextSelected,
+                ]}
+              >
+                {soundMode === 'custom' && customRingtoneTitle
+                  ? `Phone: ${customRingtoneTitle}`
+                  : 'Choose Phone Ringtone'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           <View style={styles.testButtonsRow}>
@@ -1017,6 +1060,7 @@ const styles = StyleSheet.create({
   },
   placeToggleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: spacing.sm,
   },

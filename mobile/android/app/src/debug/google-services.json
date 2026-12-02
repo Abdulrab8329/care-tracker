@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "233098438290",
+    "project_id": "caretracker-5db33",
+    "storage_bucket": "caretracker-5db33.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:233098438290:android:ed0afaa3bab19cea41e84b",
+        "android_client_info": {
+          "package_name": "com.caretrackermobile.local"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAN6zGZm_2XpT44RgTwqyeH3IvV4_1ia_4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

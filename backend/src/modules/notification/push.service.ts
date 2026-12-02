@@ -71,8 +71,8 @@ export async function sendCaretakerAlert(payload: CaretakerAlertPayload): Promis
       android: {
         priority: 'high',
         notification: {
-          channelId: 'caretaker_alerts',
-          sound: 'caretracker_alarm',
+          channelId: 'caretaker_alerts_v2',
+          sound: 'default',
           color: '#2563EB',
         },
       },

@@ -18,6 +18,17 @@ export async function getDefaultAlarmRingtone(): Promise<PickedRingtone> {
   };
 }
 
+export async function getDefaultNotificationSound(): Promise<PickedRingtone> {
+  if (Platform.OS !== 'android' || !RingtonePickerModule?.getDefaultNotificationSound) {
+    return { uri: 'default', title: 'Default Notification' };
+  }
+  const res = await RingtonePickerModule.getDefaultNotificationSound();
+  return {
+    uri: res?.uri || 'default',
+    title: res?.title || 'Default Notification',
+  };
+}
+
 export async function pickAlarmRingtone(): Promise<PickedRingtone | null> {
   if (Platform.OS !== 'android' || !RingtonePickerModule?.pickAlarmRingtone) {
     return null;

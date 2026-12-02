@@ -9,20 +9,23 @@ import {
 } from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance } from '@notifee/react-native';
 import { AuthService } from '../api/authService';
+import { getDefaultNotificationSound } from './ringtonePickerService';
 
 export type FcmRemoteMessage = Parameters<Parameters<typeof onMessage>[1]>[0];
 
-export const CARETAKER_ALERTS_CHANNEL_ID = 'caretaker_alerts';
+export const CARETAKER_ALERTS_CHANNEL_ID = 'caretaker_alerts_v2';
 
-export async function ensureCaretakerAlertChannel(): Promise<void> {
-  if (Platform.OS !== 'android') return;
+export async function ensureCaretakerAlertChannel(): Promise<string> {
+  if (Platform.OS !== 'android') return 'default';
+  const notifSound = (await getDefaultNotificationSound()).uri || 'default';
   await notifee.createChannel({
     id: CARETAKER_ALERTS_CHANNEL_ID,
     name: 'Caretaker Alerts',
     importance: AndroidImportance.HIGH,
-    sound: 'default',
+    sound: notifSound,
     vibration: true,
   });
+  return notifSound;
 }
 
 export async function requestFcmPermission(): Promise<boolean> {
@@ -97,7 +100,7 @@ export async function displayRemoteNotification(remoteMessage: FcmRemoteMessage)
     return;
   }
 
-  await ensureCaretakerAlertChannel();
+  const notifSound = await ensureCaretakerAlertChannel();
   await notifee.displayNotification({
     title,
     body,
@@ -105,7 +108,7 @@ export async function displayRemoteNotification(remoteMessage: FcmRemoteMessage)
     android: {
       channelId: CARETAKER_ALERTS_CHANNEL_ID,
       importance: AndroidImportance.HIGH,
-      sound: 'default',
+      sound: notifSound,
       color: '#2563EB',
       pressAction: { id: 'default' },
     },

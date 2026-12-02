@@ -7,7 +7,10 @@ import notifee, {
   TriggerType,
 } from '@notifee/react-native';
 import { PersistentStorage } from '../storage/persistentStorage';
-import { getDefaultAlarmRingtone } from './ringtonePickerService';
+import {
+  getDefaultAlarmRingtone,
+  getDefaultNotificationSound,
+} from './ringtonePickerService';
 
 export type AlarmSoundMode = 'system_default' | 'custom';
 
@@ -18,8 +21,8 @@ export interface AlarmSoundConfig {
   channelVersion: number;
 }
 
-export const PRE_REMINDER_CHANNEL_ID = 'dose_pre_reminder_v1';
-export const CARETAKER_ALERTS_CHANNEL_ID = 'caretaker_alerts';
+export const PRE_REMINDER_CHANNEL_ID = 'dose_pre_reminder_v2';
+export const CARETAKER_ALERTS_CHANNEL_ID = 'caretaker_alerts_v2';
 const LEGACY_CLEARED_KEY = 'legacy_kotlin_alarms_cleared_v1';
 const SOUND_PREF_KEY = 'alarm_sound_preference_v2';
 
@@ -51,12 +54,14 @@ export async function getAlarmSoundConfig(): Promise<AlarmSoundConfig> {
   }
 
   const def = await getDefaultAlarmRingtone();
-  return {
+  const initialized: AlarmSoundConfig = {
     mode: 'system_default',
     uri: def.uri,
     title: def.title || 'Default Alarm (System)',
     channelVersion: 1,
   };
+  await PersistentStorage.setItem(SOUND_PREF_KEY, JSON.stringify(initialized)).catch(() => {});
+  return initialized;
 }
 
 export async function setCustomAlarmRingtone(
@@ -103,12 +108,14 @@ export async function ensureDoseChannels(
 
   if (Platform.OS !== 'android') return { channelId, sound };
 
+  const notifSound = (await getDefaultNotificationSound()).uri || 'default';
+
   await notifee.createChannel({
     id: PRE_REMINDER_CHANNEL_ID,
     name: 'Upcoming Dose Pre-Reminders',
-    importance: AndroidImportance.DEFAULT,
-    sound: 'default',
-    vibration: false,
+    importance: AndroidImportance.HIGH,
+    sound: notifSound,
+    vibration: true,
   });
 
   await notifee.createChannel({
@@ -124,7 +131,7 @@ export async function ensureDoseChannels(
     id: CARETAKER_ALERTS_CHANNEL_ID,
     name: 'Caretaker Alerts',
     importance: AndroidImportance.HIGH,
-    sound: 'default',
+    sound: notifSound,
     vibration: true,
   });
 
@@ -212,6 +219,7 @@ export async function schedulePatientDoseAlarms(
 
   const preReminderMs = input.timestampMs - 5 * 60 * 1000;
   if (preReminderMs > now) {
+    const notifSound = (await getDefaultNotificationSound()).uri || 'default';
     await createTriggerWithFallback(
       {
         id: `pre_${input.alarmId}`,
@@ -224,8 +232,8 @@ export async function schedulePatientDoseAlarms(
         },
         android: {
           channelId: PRE_REMINDER_CHANNEL_ID,
-          importance: AndroidImportance.DEFAULT,
-          sound: 'default',
+          importance: AndroidImportance.HIGH,
+          sound: notifSound,
           color: input.patientColor,
           pressAction: { id: 'default' },
         },

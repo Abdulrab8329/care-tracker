@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,14 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Users, UserCheck, User, ArrowRight } from 'lucide-react-native';
+import { Users, UserCheck, User, ArrowRight, Volume2 } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
+import {
+  getAlarmSoundConfig,
+  setCustomAlarmRingtone,
+  triggerInstantNotifeeAlarm,
+} from '../../services/notifications/notifeeAlarmService';
+import { pickAlarmRingtone } from '../../services/notifications/ringtonePickerService';
 import { AppButton } from '../../components/common/AppButton';
 import { AppInput } from '../../components/common/AppInput';
 import { colors } from '../../theme/colors';
@@ -22,7 +28,14 @@ export function OnboardingScreen() {
   const [userName, setUserName] = useState(authUser?.name || '');
   const [contactPhone, setContactPhone] = useState('');
   const [phoneError, setPhoneError] = useState('');
+  const [ringtoneTitle, setRingtoneTitle] = useState('Default Alarm (System)');
   const completeOnboarding = useAuthStore((s) => s.completeOnboarding);
+
+  useEffect(() => {
+    getAlarmSoundConfig()
+      .then((cfg) => setRingtoneTitle(cfg.title || 'Default Alarm (System)'))
+      .catch(() => {});
+  }, []);
 
   const handleFinish = (skipPhone: boolean) => {
     if (!skipPhone && contactPhone.trim()) {
@@ -159,6 +172,47 @@ export function OnboardingScreen() {
             }}
             error={phoneError}
           />
+        </View>
+
+        {/* Alarm Ringtone Setup */}
+        <View style={styles.ringtoneCard}>
+          <View style={styles.ringtoneHeader}>
+            <View style={styles.ringtoneIconBox}>
+              <Volume2 size={18} color={colors.primary} />
+            </View>
+            <View style={styles.ringtoneInfo}>
+              <Text style={styles.ringtoneLabel}>Medicine Alarm Ringtone</Text>
+              <Text style={styles.ringtoneTitle} numberOfLines={1}>
+                {ringtoneTitle}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.ringtoneActions}>
+            <TouchableOpacity
+              style={styles.ringtoneBtnPrimary}
+              activeOpacity={0.8}
+              onPress={async () => {
+                const picked = await pickAlarmRingtone();
+                if (!picked) return;
+                setRingtoneTitle(picked.title);
+                await setCustomAlarmRingtone(picked.uri, picked.title);
+              }}
+            >
+              <Text style={styles.ringtoneBtnPrimaryText}>Choose Alarm Ringtone</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.ringtoneBtnSecondary}
+              activeOpacity={0.8}
+              onPress={() => {
+                triggerInstantNotifeeAlarm({
+                  title: 'MedTracker Alarm Preview',
+                  body: 'This is how your medicine alarm will ring.',
+                }).catch(() => {});
+              }}
+            >
+              <Text style={styles.ringtoneBtnSecondaryText}>Test Sound</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Submit */}
@@ -309,5 +363,72 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textSecondary,
     textDecorationLine: 'underline',
+  },
+  ringtoneCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    borderRadius: borderRadius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  ringtoneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  ringtoneIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringtoneInfo: {
+    flex: 1,
+  },
+  ringtoneLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  ringtoneTitle: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  ringtoneActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  ringtoneBtnPrimary: {
+    flex: 1,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: borderRadius.md,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  ringtoneBtnPrimaryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  ringtoneBtnSecondary: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  ringtoneBtnSecondaryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
   },
 });

@@ -26,9 +26,10 @@ class RingtonePickerModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun getDefaultAlarmRingtone(promise: Promise) {
         try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(reactContext, RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getActualDefaultRingtoneUri(reactContext, RingtoneManager.TYPE_NOTIFICATION)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 
             val title = if (uri != null) {
                 try {
@@ -48,6 +49,33 @@ class RingtonePickerModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(result)
         } catch (e: Exception) {
             promise.reject("DEFAULT_RINGTONE_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getDefaultNotificationSound(promise: Promise) {
+        try {
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(reactContext, RingtoneManager.TYPE_NOTIFICATION)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            val title = if (uri != null) {
+                try {
+                    RingtoneManager.getRingtone(reactContext, uri)?.getTitle(reactContext)
+                        ?: "Default Notification"
+                } catch (_: Exception) {
+                    "Default Notification"
+                }
+            } else {
+                "Default Notification"
+            }
+
+            val result = Arguments.createMap().apply {
+                putString("uri", uri?.toString() ?: "")
+                putString("title", title)
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("DEFAULT_NOTIF_ERROR", e.message, e)
         }
     }
 

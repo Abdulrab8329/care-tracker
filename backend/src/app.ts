@@ -74,6 +74,11 @@ export function createApp(): Express {
     authenticateToken,
     asyncHandler((req, res) => authController.updateProfile(req, res))
   );
+  app.delete(
+    '/v1/users/me',
+    authenticateToken,
+    asyncHandler((req, res) => authController.deleteAccount(req, res))
+  );
   app.post(
     '/v1/users/fcm-token',
     authenticateToken,

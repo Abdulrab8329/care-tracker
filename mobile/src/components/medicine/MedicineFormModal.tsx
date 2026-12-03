@@ -225,7 +225,7 @@ export function MedicineFormModal({
         {
           title: 'Camera Permission',
           message:
-            'CareTracker needs camera access to take a photo of your medicine for visual identification.',
+            'MedTracker needs camera access to take a photo of your medicine for visual identification.',
           buttonPositive: 'Allow',
           buttonNegative: 'Cancel',
         }

@@ -90,7 +90,7 @@ export async function displayRemoteNotification(remoteMessage: FcmRemoteMessage)
   const title =
     remoteMessage.notification?.title ||
     (remoteMessage.data?.title as string | undefined) ||
-    'CareTracker Alert';
+    'MedTracker Alert';
   const body =
     remoteMessage.notification?.body ||
     (remoteMessage.data?.body as string | undefined) ||

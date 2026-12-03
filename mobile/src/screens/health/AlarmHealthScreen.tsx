@@ -8,6 +8,7 @@ import {
   Image,
   Alert,
   Linking,
+  Switch,
 } from 'react-native';
 import {
   Bell,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   ShieldAlert,
   FileText,
+  Trash2,
 } from 'lucide-react-native';
 import { API_HOST } from '../../services/api/apiClient';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -42,8 +44,10 @@ import { spacing, borderRadius } from '../../theme/spacing';
 export function ProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const deleteAccount = useAuthStore((s) => s.deleteAccount);
   const patients = usePatientStore((s) => s.patients);
   const todayDoses = usePatientStore((s) => s.todayDoses);
+  const toggleDeviceAlarm = usePatientStore((s) => s.toggleDeviceAlarm);
   const isNative = NativeAlarmService.isNativeModuleAvailable();
 
   const [notificationGranted, setNotificationGranted] = useState<boolean | null>(null);
@@ -58,6 +62,7 @@ export function ProfileScreen() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
   const [isSetupModalVisible, setIsSetupModalVisible] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   const checkDiagnostics = useCallback(async () => {
     if (!isNative) return;
@@ -127,6 +132,29 @@ export function ProfileScreen() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
     ]);
+  };
+
+  const handleConfirmDeleteAccount = () => {
+    Alert.alert(
+      'Delete Account',
+      'This permanently deletes your MedTracker account, patients, medicines, and dose history. This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Permanently',
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeletingAccount(true);
+            try {
+              await deleteAccount();
+            } catch {
+              setIsDeletingAccount(false);
+              Alert.alert('Delete Failed', 'Could not delete your account. Please try again.');
+            }
+          },
+        },
+      ]
+    );
   };
 
   const allPermissionsOk =
@@ -233,6 +261,36 @@ export function ProfileScreen() {
 
         <View style={styles.divider} />
 
+        {/* Per-Patient Device Alarm Toggles */}
+        {patients.length > 0 && (
+          <>
+            <View style={styles.permSection}>
+              <Text style={styles.permHeading}>Ring Alarms on This Phone</Text>
+              {patients.map((p) => (
+                <View key={p.id} style={styles.patientAlarmRow}>
+                  <View style={styles.ringtoneTextCol}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>
+                      {p.name}
+                    </Text>
+                    <Text style={styles.rowSub}>
+                      {p.alarmsEnabledOnThisDevice
+                        ? 'Alarms active on this device'
+                        : 'Silenced on this device'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={p.alarmsEnabledOnThisDevice}
+                    onValueChange={() => toggleDeviceAlarm(p.id)}
+                    trackColor={{ false: colors.cardBorder, true: colors.primary }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              ))}
+            </View>
+            <View style={styles.divider} />
+          </>
+        )}
+
         {/* Test Alarm & Sync Row */}
         <View style={styles.actionButtonsRow}>
           <View style={styles.flexOne}>
@@ -285,6 +343,20 @@ export function ProfileScreen() {
             <Text style={styles.accordionTitle}>Terms & Conditions</Text>
           </View>
           <ChevronRight size={17} color={colors.textSecondary} />
+        </TouchableOpacity>
+        <View style={styles.divider} />
+        <TouchableOpacity
+          style={styles.legalRow}
+          onPress={handleConfirmDeleteAccount}
+          disabled={isDeletingAccount}
+        >
+          <View style={styles.accordionTitleRow}>
+            <Trash2 size={16} color={colors.error} />
+            <Text style={[styles.accordionTitle, { color: colors.error }]}>
+              {isDeletingAccount ? 'Deleting Account...' : 'Delete Account'}
+            </Text>
+          </View>
+          <ChevronRight size={17} color={colors.error} />
         </TouchableOpacity>
       </Card>
 
@@ -649,5 +721,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 4,
+  },
+  patientAlarmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+    gap: 10,
   },
 });

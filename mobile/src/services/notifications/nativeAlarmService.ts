@@ -182,9 +182,9 @@ export const NativeAlarmService = {
         const result = await PermissionsAndroid.request(
           'android.permission.POST_NOTIFICATIONS' as any,
           {
-            title: 'CareTracker Medicine Alarms',
+            title: 'MedTracker Medicine Alarms',
             message:
-              'CareTracker requires notification permissions to sound medicine alarms and display action buttons.',
+              'MedTracker requires notification permissions to sound medicine alarms and display action buttons.',
             buttonPositive: 'Allow',
             buttonNegative: 'Deny',
           }

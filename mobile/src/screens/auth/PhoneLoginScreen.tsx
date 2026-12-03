@@ -77,7 +77,7 @@ export function PhoneLoginScreen() {
               <View style={styles.logoBadge}>
                 <HeartPulse size={32} color={colors.primary} strokeWidth={2.2} />
               </View>
-              <Text style={styles.appName}>CareTracker</Text>
+              <Text style={styles.appName}>MedTracker</Text>
               <Text style={styles.tagline}>
                 Free Family Medicine Reminders & Care Management
               </Text>
@@ -85,7 +85,7 @@ export function PhoneLoginScreen() {
 
             {/* Login Card */}
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Sign In to CareTracker</Text>
+              <Text style={styles.cardTitle}>Sign In to MedTracker</Text>
               <Text style={styles.cardSub}>
                 One-tap sign in with your Google Account — no OTP codes needed.
               </Text>
@@ -168,7 +168,7 @@ export function PhoneLoginScreen() {
             {/* Footer */}
             <View style={styles.footer}>
               <Text style={styles.footerText}>
-                By continuing, you agree to CareTracker's{' '}
+                By continuing, you agree to MedTracker's{' '}
                 <Text style={styles.footerLink} onPress={() => Linking.openURL(`${API_HOST}/terms`)}>
                   Terms & Conditions
                 </Text>{' '}

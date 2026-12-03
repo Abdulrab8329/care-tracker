@@ -6,6 +6,8 @@ import { TokenStorage } from '../services/api/tokenStorage';
 import { PersistentStorage } from '../services/storage/persistentStorage';
 import { signInWithGoogle, signOutFromGoogle } from '../services/auth/googleAuth';
 import { getFcmTokenSafe, syncFcmToken } from '../services/notifications/fcmService';
+import notifee from '@notifee/react-native';
+import { NativeAlarmService } from '../services/notifications/nativeAlarmService';
 
 interface AuthState {
   user: User | null;
@@ -26,6 +28,7 @@ interface AuthState {
   completeOnboarding: (setupType: 'self' | 'family' | 'both', userName?: string, contactPhone?: string) => void;
   updateProfile: (name: string) => Promise<boolean>;
   logout: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 }
 
 export const useAuthStore = createStore<AuthState>((set, get) => ({
@@ -344,5 +347,20 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
         pendingPhone: '',
       });
     }
+  },
+
+  deleteAccount: async () => {
+    await AuthService.deleteAccount();
+    await signOutFromGoogle().catch(() => {});
+    await NativeAlarmService.clearAllAlarms().catch(() => {});
+    await notifee.cancelAllNotifications().catch(() => {});
+    TokenStorage.clearTokens();
+    PersistentStorage.removeItem('auth_user').catch(() => {});
+    set({
+      user: null,
+      isAuthenticated: false,
+      currentStep: 'phone',
+      pendingPhone: '',
+    });
   },
 }));

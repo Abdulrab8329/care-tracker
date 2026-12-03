@@ -887,6 +887,35 @@ export class AuthService {
       };
     });
   }
+
+  async deleteAccount(userId: string): Promise<{ deleted: true }> {
+    await prisma.$transaction(async (tx) => {
+      const ownedPatients = await tx.patient.findMany({
+        where: { createdByUserId: userId },
+        select: { id: true },
+      });
+      const ownedIds = ownedPatients.map((p) => p.id);
+
+      if (ownedIds.length > 0) {
+        await tx.doseEvent.deleteMany({ where: { patientId: { in: ownedIds } } });
+        await tx.schedule.deleteMany({ where: { medicine: { patientId: { in: ownedIds } } } });
+        await tx.medicine.deleteMany({ where: { patientId: { in: ownedIds } } });
+        await tx.devicePatientAlarm.deleteMany({ where: { patientId: { in: ownedIds } } });
+        await tx.patientCaretaker.deleteMany({ where: { patientId: { in: ownedIds } } });
+        await tx.patientInvitation.deleteMany({ where: { patientId: { in: ownedIds } } });
+        await tx.auditLog.deleteMany({ where: { patientId: { in: ownedIds } } });
+        await tx.patient.deleteMany({ where: { id: { in: ownedIds } } });
+      }
+
+      await tx.patientInvitation.deleteMany({ where: { inviterUserId: userId } });
+      await tx.patientCaretaker.deleteMany({ where: { userId } });
+      await tx.refreshToken.deleteMany({ where: { userId } });
+      await tx.auditLog.deleteMany({ where: { userId } });
+      await tx.user.delete({ where: { id: userId } });
+    });
+
+    return { deleted: true };
+  }
 }
 
 export const authService = new AuthService();

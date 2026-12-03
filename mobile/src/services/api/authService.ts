@@ -126,4 +126,9 @@ export const AuthService = {
       TokenStorage.clearTokens();
     }
   },
+
+  async deleteAccount(): Promise<void> {
+    await apiClient.delete('/users/me');
+    TokenStorage.clearTokens();
+  },
 };

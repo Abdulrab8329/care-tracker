@@ -14,8 +14,6 @@ import {
 } from 'react-native';
 import {
   CalendarCheck,
-  BellOff,
-  Bell,
   Check,
   Clock,
   Pill,
@@ -42,7 +40,6 @@ export function TodayScreen() {
   const markDoseStatus = usePatientStore((s) => s.markDoseStatus);
   const markGroupDosesStatus = usePatientStore((s) => s.markGroupDosesStatus);
   const snoozeDose = usePatientStore((s) => s.snoozeDose);
-  const toggleDeviceAlarm = usePatientStore((s) => s.toggleDeviceAlarm);
   const fetchLiveTodayDoses = usePatientStore((s) => s.fetchLiveTodayDoses);
   const fetchLivePatients = usePatientStore((s) => s.fetchLivePatients);
 
@@ -401,29 +398,6 @@ export function TodayScreen() {
           </View>
         </View>
       </View>
-
-      {/* Device Alarm Warning Banner if silenced */}
-      {!currentPatient.alarmsEnabledOnThisDevice && (
-        <TouchableOpacity
-          style={styles.alarmBanner}
-          onPress={() => toggleDeviceAlarm(currentPatient.id)}
-          activeOpacity={0.8}
-        >
-          <BellOff size={18} color="#B45309" />
-          <View style={styles.alarmBannerTextGroup}>
-            <Text style={styles.alarmBannerTitle}>
-              Alarms silenced on this phone
-            </Text>
-            <Text style={styles.alarmBannerSub}>
-              Tap to enable local alarms for {currentPatient.name}
-            </Text>
-          </View>
-          <View style={styles.alarmEnablePill}>
-            <Bell size={14} color="#B45309" />
-            <Text style={styles.alarmEnablePillText}>Enable</Text>
-          </View>
-        </TouchableOpacity>
-      )}
 
       {/* Global "Take All Due Now" Bar (if multiple medicines are due) */}
       {dueCount > 1 && (

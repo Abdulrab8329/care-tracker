@@ -101,6 +101,15 @@ export class AuthController {
     });
   }
 
+  async deleteAccount(req: Request, res: Response): Promise<void> {
+    const result = await authService.deleteAccount(req.user!.userId);
+
+    res.status(200).json({
+      data: result,
+      correlationId: req.correlationId,
+    });
+  }
+
   async registerWithInvite(req: Request, res: Response): Promise<void> {
     const input = registerWithInviteSchema.parse(req.body);
     const result = await authService.registerWithInvite(input);

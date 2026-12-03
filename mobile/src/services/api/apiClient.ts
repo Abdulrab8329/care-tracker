@@ -151,7 +151,7 @@ export function normalizeError(error: AxiosError<any>): ApiError {
     return new ApiError(
       0,
       'NETWORK_ERROR',
-      'Unable to connect to the CareTracker server. Please check your internet connection.'
+      'Unable to connect to the MedTracker server. Please check your internet connection.'
     );
   }
 

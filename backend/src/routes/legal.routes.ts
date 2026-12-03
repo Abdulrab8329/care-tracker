@@ -101,7 +101,7 @@ function renderPage(opts: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CareTracker — ${opts.title}</title>
+  <title>MedTracker — ${opts.title}</title>
   <style>${baseStyles}</style>
 </head>
 <body>
@@ -113,7 +113,7 @@ function renderPage(opts: {
           <div class="brand-icon">${shieldSvg}</div>
           <div>
             <h1>${opts.title}</h1>
-            <span class="eff-badge">CareTracker (MedTracker) • Effective: December 2026</span>
+            <span class="eff-badge">MedTracker • Effective: December 2026</span>
           </div>
         </div>
         <nav class="tabs" aria-label="Legal Navigation">
@@ -129,7 +129,7 @@ function renderPage(opts: {
       ${opts.body}
 
       <div class="footer">
-        <span class="footer-badge">CareTracker • Crafted by Mohammed Abdul Rab</span>
+        <span class="footer-badge">MedTracker • Crafted by Mohammed Abdul Rab</span>
         <span>Support: <a class="link" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></span>
       </div>
     </div>
@@ -144,7 +144,7 @@ const privacyHtml = renderPage({
   badges: ['Zero Data Sold', 'Encrypted HTTPS', 'Family-Controlled'],
   body: `
     <h2><span class="sec-num">01</span> Developer &amp; Mission</h2>
-    <p>CareTracker is developed by <strong>Mohammed Abdul Rab</strong> (Individual Developer) as a free-of-cost application to help families and humanity manage daily medication reminders and caretaking.</p>
+    <p>MedTracker is developed by <strong>Mohammed Abdul Rab</strong> (Individual Developer) as a free-of-cost application to help families and humanity manage daily medication reminders and caretaking.</p>
     <p>For privacy questions or data deletion requests, contact: <a class="link" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
 
     <h2><span class="sec-num">02</span> Data Collected &amp; Purpose</h2>
@@ -155,10 +155,10 @@ const privacyHtml = renderPage({
     </ul>
 
     <h2><span class="sec-num">03</span> Children &amp; Family Profiles</h2>
-    <p>CareTracker accounts are intended for users aged <strong>13 and older</strong> (parents and caretakers). Children under 13 cannot create accounts directly. However, parents or legal guardians may create and manage medication reminder profiles for their minor children within their own adult account.</p>
+    <p>MedTracker accounts are intended for users aged <strong>13 and older</strong> (parents and caretakers). Children under 13 cannot create accounts directly. However, parents or legal guardians may create and manage medication reminder profiles for their minor children within their own adult account.</p>
 
     <h2><span class="sec-num">04</span> Affiliate Links &amp; Third-Party Privacy</h2>
-    <p>CareTracker may display optional affiliate links to official, reputed pharmacy or medicine brands so users can conveniently purchase medicines and voluntarily support the app at no extra cost.</p>
+    <p>MedTracker may display optional affiliate links to official, reputed pharmacy or medicine brands so users can conveniently purchase medicines and voluntarily support the app at no extra cost.</p>
     <p><strong>Your health data and personal information are NEVER sold, NEVER used for behavioral advertising, and NEVER shared with affiliate partners.</strong> Data is shared only with:</p>
     <ul>
       <li>Family members and caretakers you explicitly invite or connect with.</li>
@@ -166,7 +166,7 @@ const privacyHtml = renderPage({
     </ul>
 
     <h2><span class="sec-num">05</span> Data Retention &amp; Account Deletion</h2>
-    <p>We retain your medication and adherence records while your account is active. You may request complete deletion of your account and all associated medical records at any time by emailing <a class="link" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> from your registered email address.</p>
+    <p>We retain your medication and adherence records while your account is active. You may delete your account and all associated medical records directly inside the app (<strong>Profile → Delete Account</strong>) or by emailing <a class="link" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> from your registered email address.</p>
   `,
 });
 
@@ -176,23 +176,23 @@ const termsHtml = renderPage({
   badges: ['Reminder Tool Only', '100% Free Forever', 'Doctor-Verified Care'],
   body: `
     <div class="alert">
-      <strong>Important Medical Disclaimer:</strong> CareTracker is a medication reminder and tracking tool only. It is <strong>NOT</strong> a medical device and does not provide medical advice, diagnosis, or treatment.
+      <strong>Important Medical Disclaimer:</strong> MedTracker is a medication reminder and tracking tool only. It is <strong>NOT</strong> a medical device and does not provide medical advice, diagnosis, or treatment.
     </div>
 
     <h2><span class="sec-num">01</span> Free Service &amp; Affiliate Disclosure</h2>
-    <p>CareTracker is developed by <strong>Mohammed Abdul Rab</strong> and provided free of cost to help families and humanity. Optional affiliate links to official, reputed medicine brands or pharmacies may appear to help support server and maintenance costs. Any purchases made on third-party sites are governed solely by those merchants' terms and privacy policies and require valid doctor prescriptions where applicable by law.</p>
+    <p>MedTracker is developed by <strong>Mohammed Abdul Rab</strong> and provided free of cost to help families and humanity. Optional affiliate links to official, reputed medicine brands or pharmacies may appear to help support server and maintenance costs. Any purchases made on third-party sites are governed solely by those merchants' terms and privacy policies and require valid doctor prescriptions where applicable by law.</p>
 
     <h2><span class="sec-num">02</span> User, Parent &amp; Caretaker Responsibility</h2>
     <p>Users, parents, and caretakers are solely responsible for verifying all prescriptions, dosages, and schedules with a qualified physician or pharmacist before starting, stopping, or changing any medication.</p>
 
     <h2><span class="sec-num">03</span> Device &amp; Alarm Limitations</h2>
-    <p>Alarms and push notifications depend on your phone's operating system, battery optimization settings, network connectivity, and permissions. CareTracker must not be relied upon for life-critical or emergency medical interventions.</p>
+    <p>Alarms and push notifications depend on your phone's operating system, battery optimization settings, network connectivity, and permissions. MedTracker must not be relied upon for life-critical or emergency medical interventions.</p>
 
     <h2><span class="sec-num">04</span> Account Eligibility &amp; Invite Consent</h2>
     <p>You must be at least <strong>13 years old</strong> to hold an account. You are responsible for keeping your Google account secure and only inviting trusted family members or caretakers to view or manage patient schedules.</p>
 
     <h2><span class="sec-num">05</span> Limitation of Liability &amp; Governing Law</h2>
-    <p>To the maximum extent permitted by law, CareTracker and its developer are not liable for missed doses, device/OS notification delays, or third-party pharmacy purchases. These Terms are governed by the laws of <strong>India</strong>.</p>
+    <p>To the maximum extent permitted by law, MedTracker and its developer are not liable for missed doses, device/OS notification delays, or third-party pharmacy purchases. These Terms are governed by the laws of <strong>India</strong>.</p>
   `,
 });
 

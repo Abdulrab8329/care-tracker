@@ -92,7 +92,7 @@ export function OnboardingScreen() {
       >
         <View style={styles.header}>
           <Text style={styles.badgeText}>QUICK SETUP</Text>
-          <Text style={styles.title}>Who are you setting up CareTracker for?</Text>
+          <Text style={styles.title}>Who are you setting up MedTracker for?</Text>
           <Text style={styles.subtitle}>
             You can always add more family members and caretakers later.
           </Text>

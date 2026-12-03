@@ -1,12 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Modal,
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   Share,
   Linking,
@@ -15,6 +13,7 @@ import { UserPlus, X, Info, KeyRound, Share2, Clock, MessageCircle } from 'lucid
 import { CaretakerInviteFormData } from '../../types/patient';
 import { AppInput } from '../common/AppInput';
 import { AppButton } from '../common/AppButton';
+import { KeyboardAwareModalSheet } from '../common/KeyboardAwareModalSheet';
 import { InvitationService, CreatedInvitation } from '../../services/api/invitationService';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
@@ -61,6 +60,7 @@ export function InviteCaretakerModal({
   patientName,
   onClose,
 }: InviteCaretakerModalProps) {
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [codeRelation, setCodeRelation] = useState(CARETAKER_RELATIONS[0]);
   const [invitedEmail, setInvitedEmail] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -141,32 +141,30 @@ export function InviteCaretakerModal({
       transparent
       onRequestClose={handleResetAndClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}
-      >
-        <View style={styles.modalContent}>
-          <View style={styles.header}>
-            <View style={styles.headerTitleRow}>
-              <View style={styles.iconCircle}>
-                <UserPlus size={20} color={colors.primary} strokeWidth={2} />
-              </View>
-              <View>
-                <Text style={styles.title}>Invite Family Member</Text>
-                <Text style={styles.subtitle}>
-                  For {patientName} • Connect via Gmail or code
-                </Text>
-              </View>
+      <KeyboardAwareModalSheet sheetStyle={styles.modalContent}>
+        <View style={styles.header}>
+          <View style={styles.headerTitleRow}>
+            <View style={styles.iconCircle}>
+              <UserPlus size={20} color={colors.primary} strokeWidth={2} />
             </View>
-            <TouchableOpacity onPress={handleResetAndClose} style={styles.closeBtn}>
-              <X size={20} color={colors.textSecondary} strokeWidth={2.5} />
-            </TouchableOpacity>
+            <View>
+              <Text style={styles.title}>Invite Family Member</Text>
+              <Text style={styles.subtitle}>
+                For {patientName} • Connect via Gmail or code
+              </Text>
+            </View>
           </View>
+          <TouchableOpacity onPress={handleResetAndClose} style={styles.closeBtn}>
+            <X size={20} color={colors.textSecondary} strokeWidth={2.5} />
+          </TouchableOpacity>
+        </View>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollBody}
-          >
+        <ScrollView
+          ref={scrollRef}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollBody}
+        >
             {error && (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{error}</Text>
@@ -216,6 +214,7 @@ export function InviteCaretakerModal({
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={invitedEmail}
+                  onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120)}
                   onChangeText={(t) => {
                     setInvitedEmail(t);
                     if (error) setError(null);
@@ -285,8 +284,7 @@ export function InviteCaretakerModal({
               </View>
             )}
           </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareModalSheet>
     </Modal>
   );
 }

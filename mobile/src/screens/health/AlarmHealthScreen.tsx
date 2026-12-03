@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Image,
   Alert,
+  Linking,
 } from 'react-native';
 import {
   Bell,
@@ -16,12 +17,15 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   LogOut,
   MapPin,
   RefreshCw,
   ShieldAlert,
   Smartphone,
+  FileText,
 } from 'lucide-react-native';
+import { API_HOST } from '../../services/api/apiClient';
 import { useAuthStore } from '../../store/useAuthStore';
 import { usePatientStore } from '../../store/usePatientStore';
 import { NativeAlarmService } from '../../services/notifications/nativeAlarmService';
@@ -501,6 +505,31 @@ export function ProfileScreen() {
         )}
       </Card>
 
+      {/* SECTION 5: LEGAL & PRIVACY */}
+      <Card style={styles.settingsCard}>
+        <TouchableOpacity
+          style={styles.legalRow}
+          onPress={() => Linking.openURL(`${API_HOST}/privacy`)}
+        >
+          <View style={styles.accordionTitleRow}>
+            <FileText size={16} color={colors.primary} />
+            <Text style={styles.accordionTitle}>Privacy Policy</Text>
+          </View>
+          <ChevronRight size={17} color={colors.textSecondary} />
+        </TouchableOpacity>
+        <View style={styles.divider} />
+        <TouchableOpacity
+          style={styles.legalRow}
+          onPress={() => Linking.openURL(`${API_HOST}/terms`)}
+        >
+          <View style={styles.accordionTitleRow}>
+            <FileText size={16} color={colors.primary} />
+            <Text style={styles.accordionTitle}>Terms & Conditions</Text>
+          </View>
+          <ChevronRight size={17} color={colors.textSecondary} />
+        </TouchableOpacity>
+      </Card>
+
       <AlarmToneSetupModal
         visible={isSetupModalVisible}
         onComplete={async () => {
@@ -856,5 +885,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primary,
     textDecorationLine: 'underline',
+  },
+  legalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
   },
 });

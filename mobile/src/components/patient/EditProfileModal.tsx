@@ -5,12 +5,11 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { User, X } from 'lucide-react-native';
 import { AppInput } from '../common/AppInput';
 import { AppButton } from '../common/AppButton';
+import { KeyboardAwareModalSheet } from '../common/KeyboardAwareModalSheet';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
 
@@ -64,11 +63,7 @@ export function EditProfileModal({
       transparent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}
-      >
-        <View style={styles.modalContent}>
+      <KeyboardAwareModalSheet variant="center" sheetStyle={styles.modalContent}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerIconWrapper}>
@@ -119,8 +114,7 @@ export function EditProfileModal({
               style={styles.saveBtn}
             />
           </View>
-        </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareModalSheet>
     </Modal>
   );
 }

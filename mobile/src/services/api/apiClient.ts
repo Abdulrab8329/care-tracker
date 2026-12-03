@@ -4,6 +4,7 @@ import { TokenStorage } from './tokenStorage';
 
 // Production Cloud Backend (Vercel + Neon)
 export const DEFAULT_BASE_URL = 'https://care-tracker-ruddy.vercel.app/v1';
+export const API_HOST = DEFAULT_BASE_URL.replace(/\/v1\/?$/, '');
 // Local development fallback:
 // export const DEFAULT_BASE_URL = 'http://10.205.129.178:3000/v1';
  

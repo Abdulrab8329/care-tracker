@@ -11,10 +11,12 @@ import {
   Keyboard,
   ActivityIndicator,
   TouchableOpacity,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyRound, ArrowLeft, ArrowRight, CheckCircle2, ShieldCheck, UserCheck } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
+import { API_HOST } from '../../services/api/apiClient';
 import { AppButton } from '../../components/common/AppButton';
 import { AppInput } from '../../components/common/AppInput';
 import { Card } from '../../components/common/Card';
@@ -227,6 +229,18 @@ export function InvitationLoginScreen() {
                 </View>
               )}
             </View>
+
+            <View style={styles.legalFooter}>
+              <Text style={styles.legalText}>
+                <Text style={styles.legalLink} onPress={() => Linking.openURL(`${API_HOST}/terms`)}>
+                  Terms & Conditions
+                </Text>
+                {'  •  '}
+                <Text style={styles.legalLink} onPress={() => Linking.openURL(`${API_HOST}/privacy`)}>
+                  Privacy Policy
+                </Text>
+              </Text>
+            </View>
           </ScrollView>
         </KeyboardAvoidingView>
       </TouchableWithoutFeedback>
@@ -418,5 +432,18 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     marginTop: spacing.sm,
+  },
+  legalFooter: {
+    marginTop: spacing.lg,
+    alignItems: 'center',
+  },
+  legalText: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  legalLink: {
+    color: colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
 });

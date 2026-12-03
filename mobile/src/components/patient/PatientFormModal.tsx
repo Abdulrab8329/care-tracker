@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -7,8 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Switch,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import {
   User,
@@ -24,6 +22,7 @@ import {
 import { Patient, PatientFormData, PatientRelation } from '../../types/patient';
 import { AppInput } from '../common/AppInput';
 import { AppButton } from '../common/AppButton';
+import { KeyboardAwareModalSheet } from '../common/KeyboardAwareModalSheet';
 import { PatientAvatar } from '../common/PatientAvatar';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
@@ -125,11 +124,7 @@ export function PatientFormModal({
       transparent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}
-      >
-        <View style={styles.modalContent}>
+      <KeyboardAwareModalSheet sheetStyle={styles.modalContent}>
           {/* Header */}
           <View style={styles.header}>
             <View>
@@ -148,6 +143,7 @@ export function PatientFormModal({
           </View>
 
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
           >
@@ -293,8 +289,7 @@ export function PatientFormModal({
               />
             </View>
           </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareModalSheet>
     </Modal>
   );
 }

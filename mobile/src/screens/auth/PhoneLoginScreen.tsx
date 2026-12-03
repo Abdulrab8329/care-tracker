@@ -10,10 +10,12 @@ import {
   TouchableWithoutFeedback,
   Keyboard,
   TouchableOpacity,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HeartPulse, KeyRound, ShieldCheck, ArrowRight } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
+import { API_HOST } from '../../services/api/apiClient';
 import { AppButton } from '../../components/common/AppButton';
 import { AppInput } from '../../components/common/AppInput';
 import { colors } from '../../theme/colors';
@@ -166,7 +168,15 @@ export function PhoneLoginScreen() {
             {/* Footer */}
             <View style={styles.footer}>
               <Text style={styles.footerText}>
-                By continuing, you agree to CareTracker's Terms & Privacy Policy. Independent of clinics & hospitals.
+                By continuing, you agree to CareTracker's{' '}
+                <Text style={styles.footerLink} onPress={() => Linking.openURL(`${API_HOST}/terms`)}>
+                  Terms & Conditions
+                </Text>{' '}
+                and{' '}
+                <Text style={styles.footerLink} onPress={() => Linking.openURL(`${API_HOST}/privacy`)}>
+                  Privacy Policy
+                </Text>
+                .
               </Text>
             </View>
           </ScrollView>
@@ -378,5 +388,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 16,
     maxWidth: 300,
+  },
+  footerLink: {
+    color: colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
 });

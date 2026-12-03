@@ -6,6 +6,7 @@ import { correlationId } from './middleware/correlationId';
 import { requestLogger } from './middleware/requestLogger';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler';
 import { healthRouter } from './routes/health';
+import { legalRoutes } from './routes/legal.routes';
 import { authRoutes } from './modules/auth/auth.routes';
 import { authController } from './modules/auth/auth.controller';
 import { authenticateToken } from './middleware/authenticateToken';
@@ -65,6 +66,7 @@ export function createApp(): Express {
     });
   });
   app.use('/health', healthRouter);
+  app.use('/', legalRoutes);
   app.use('/v1', healthRouter);
   app.use('/v1/auth', authRoutes);
   app.patch(

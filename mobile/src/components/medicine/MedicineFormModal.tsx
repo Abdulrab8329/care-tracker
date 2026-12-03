@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
   Alert,
   Image,
@@ -38,6 +37,7 @@ import {
 } from '../../types/medicine';
 import { Patient } from '../../types/patient';
 import { AppButton } from '../common/AppButton';
+import { KeyboardAwareModalSheet } from '../common/KeyboardAwareModalSheet';
 import { MedicineService } from '../../services/api/medicineService';
 import { NativeAlarmService } from '../../services/notifications/nativeAlarmService';
 import { usePatientStore } from '../../store/usePatientStore';
@@ -108,6 +108,7 @@ export function MedicineFormModal({
   patient,
   initialMedicine,
 }: MedicineFormModalProps) {
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const isEditing = Boolean(initialMedicine);
 
   const [name, setName] = useState('');
@@ -462,11 +463,7 @@ export function MedicineFormModal({
       transparent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}
-      >
-        <View style={styles.modalCard}>
+      <KeyboardAwareModalSheet sheetStyle={styles.modalCard}>
           {/* Header */}
           <View style={styles.modalHeader}>
             <View style={styles.headerTitleGroup}>
@@ -494,6 +491,7 @@ export function MedicineFormModal({
 
           {/* Form Content */}
           <ScrollView
+            ref={scrollRef}
             style={styles.scrollArea}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
@@ -919,6 +917,7 @@ export function MedicineFormModal({
                 placeholderTextColor={colors.textMuted}
                 value={prescribedBy}
                 onChangeText={setPrescribedBy}
+                onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120)}
               />
 
               <Text style={styles.label}>Clinic / Hospital Name</Text>
@@ -928,6 +927,7 @@ export function MedicineFormModal({
                 placeholderTextColor={colors.textMuted}
                 value={clinicName}
                 onChangeText={setClinicName}
+                onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120)}
               />
 
               <Text style={styles.label}>Instructions & Notes</Text>
@@ -939,6 +939,7 @@ export function MedicineFormModal({
                 onChangeText={setNotes}
                 multiline
                 numberOfLines={3}
+                onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120)}
               />
             </View>
           </ScrollView>
@@ -975,8 +976,7 @@ export function MedicineFormModal({
               />
             </View>
           </View>
-        </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareModalSheet>
     </Modal>
   );
 }

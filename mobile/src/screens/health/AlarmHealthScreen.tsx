@@ -15,14 +15,10 @@ import {
   Battery,
   Volume2,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ChevronRight,
   LogOut,
-  MapPin,
   RefreshCw,
   ShieldAlert,
-  Smartphone,
   FileText,
 } from 'lucide-react-native';
 import { API_HOST } from '../../services/api/apiClient';
@@ -38,62 +34,10 @@ import {
 } from '../../services/notifications/notifeeAlarmService';
 import { pickAlarmRingtone } from '../../services/notifications/ringtonePickerService';
 import { AlarmToneSetupModal } from '../../components/notifications/AlarmToneSetupModal';
-import {
-  checkGeofenceArrivalAndNotify,
-  DEFAULT_RADIUS_METERS,
-  getSavedPlaces,
-  requestLocationPermissions,
-  SavedPlace,
-  SavedPlaceId,
-  savePlace,
-} from '../../services/location/geofenceService';
 import { Card } from '../../components/common/Card';
 import { AppButton } from '../../components/common/AppButton';
-import { AppInput } from '../../components/common/AppInput';
 import { colors } from '../../theme/colors';
 import { spacing, borderRadius } from '../../theme/spacing';
-
-const OEM_GUIDES: Record<string, { name: string; steps: string[] }> = {
-  xiaomi: {
-    name: 'Xiaomi (MIUI / HyperOS)',
-    steps: [
-      'Settings → Apps → Manage Apps → MedTracker.',
-      'Enable "Autostart / Background Autostart".',
-      'Battery Saver → Select "No Restrictions".',
-      'Other Permissions → Enable "Display pop-up windows while running in the background".',
-    ],
-  },
-  oppo: {
-    name: 'Oppo / Realme (ColorOS)',
-    steps: [
-      'Settings → App Management → MedTracker.',
-      'Battery Usage → Allow background activity & auto-launch.',
-      'Enable "Display over other apps" in App Permissions.',
-    ],
-  },
-  vivo: {
-    name: 'Vivo / iQOO (FuntouchOS)',
-    steps: [
-      'Settings → Battery → Background power consumption → High.',
-      'iManager → App manager → Autostart manager → Allow MedTracker.',
-      'Enable background pop-up windows in App Permissions.',
-    ],
-  },
-  oneplus: {
-    name: 'OnePlus (OxygenOS)',
-    steps: [
-      'Settings → Apps → MedTracker → Battery → Allow background activity & auto-launch.',
-      'Battery → Advanced settings → Optimize battery use → Don\'t optimize.',
-    ],
-  },
-  samsung: {
-    name: 'Samsung',
-    steps: [
-      'Settings → Apps → MedTracker → Battery → Unrestricted.',
-      'Device Care → Battery → Background usage limits → Never sleeping apps.',
-    ],
-  },
-};
 
 export function ProfileScreen() {
   const user = useAuthStore((s) => s.user);
@@ -115,16 +59,6 @@ export function ProfileScreen() {
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
   const [isSetupModalVisible, setIsSetupModalVisible] = useState(false);
 
-  const [isBatteryGuideOpen, setIsBatteryGuideOpen] = useState(false);
-  const [selectedOem, setSelectedOem] = useState<string>('xiaomi');
-
-  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
-  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
-  const [placeType, setPlaceType] = useState<SavedPlaceId>('home');
-  const [placeLat, setPlaceLat] = useState('12.9716');
-  const [placeLng, setPlaceLng] = useState('77.5946');
-  const [geofenceStatus, setGeofenceStatus] = useState<string | null>(null);
-
   const checkDiagnostics = useCallback(async () => {
     if (!isNative) return;
     try {
@@ -144,7 +78,6 @@ export function ProfileScreen() {
   useEffect(() => {
     checkDiagnostics();
     getAlarmSoundConfig().then(setSoundConfig).catch(() => {});
-    getSavedPlaces().then(setSavedPlaces).catch(() => {});
   }, [checkDiagnostics]);
 
   const handleFixPermissions = async () => {
@@ -330,182 +263,7 @@ export function ProfileScreen() {
         )}
       </Card>
 
-      {/* SECTION 3: COLLAPSIBLE DEVICE BATTERY GUIDE */}
-      <Card style={styles.accordionCard}>
-        <TouchableOpacity
-          style={styles.accordionHeader}
-          activeOpacity={0.75}
-          onPress={() => setIsBatteryGuideOpen((v) => !v)}
-        >
-          <View style={styles.accordionTitleRow}>
-            <Smartphone size={17} color={colors.primary} />
-            <Text style={styles.accordionTitle}>Device Battery & Autostart Guide</Text>
-          </View>
-          {isBatteryGuideOpen ? (
-            <ChevronUp size={18} color={colors.textSecondary} />
-          ) : (
-            <ChevronDown size={18} color={colors.textSecondary} />
-          )}
-        </TouchableOpacity>
-
-        {isBatteryGuideOpen && (
-          <View style={styles.accordionBody}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.oemTabsRow}
-            >
-              {Object.keys(OEM_GUIDES).map((key) => {
-                const active = selectedOem === key;
-                return (
-                  <TouchableOpacity
-                    key={key}
-                    style={[styles.oemTab, active && styles.oemTabSelected]}
-                    onPress={() => setSelectedOem(key)}
-                  >
-                    <Text style={[styles.oemTabText, active && styles.oemTabTextSelected]}>
-                      {OEM_GUIDES[key].name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            {OEM_GUIDES[selectedOem].steps.map((step, idx) => (
-              <View key={idx} style={styles.oemStepRow}>
-                <View style={styles.oemStepBadge}>
-                  <Text style={styles.oemStepNum}>{idx + 1}</Text>
-                </View>
-                <Text style={styles.oemStepText}>{step}</Text>
-              </View>
-            ))}
-
-            <TouchableOpacity
-              style={styles.batteryPromptBtn}
-              onPress={() => {
-                NativeAlarmService.requestIgnoreBatteryOptimization();
-                setTimeout(() => checkDiagnostics(), 1000);
-              }}
-            >
-              <Battery size={14} color={colors.primary} />
-              <Text style={styles.batteryPromptText}>Open Battery Whitelist Prompt</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </Card>
-
-      {/* SECTION 4: ADVANCED — SAVED PLACES (COLLAPSIBLE) */}
-      <Card style={styles.accordionCard}>
-        <TouchableOpacity
-          style={styles.accordionHeader}
-          activeOpacity={0.75}
-          onPress={() => setIsAdvancedOpen((v) => !v)}
-        >
-          <View style={styles.accordionTitleRow}>
-            <MapPin size={17} color={colors.primary} />
-            <Text style={styles.accordionTitle}>Advanced: Saved Places (Geofence)</Text>
-          </View>
-          {isAdvancedOpen ? (
-            <ChevronUp size={18} color={colors.textSecondary} />
-          ) : (
-            <ChevronDown size={18} color={colors.textSecondary} />
-          )}
-        </TouchableOpacity>
-
-        {isAdvancedOpen && (
-          <View style={styles.accordionBody}>
-            <Text style={styles.rowSub}>
-              Trigger an arrival reminder at Home (150m) or Clinic (200m) when doses are pending.
-            </Text>
-            <View style={styles.placeToggleRow}>
-              {(['home', 'clinic'] as SavedPlaceId[]).map((id) => (
-                <TouchableOpacity
-                  key={id}
-                  style={[styles.oemTab, placeType === id && styles.oemTabSelected]}
-                  onPress={() => setPlaceType(id)}
-                >
-                  <Text style={[styles.oemTabText, placeType === id && styles.oemTabTextSelected]}>
-                    {id === 'home' ? 'Home (150m)' : 'Clinic (200m)'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <View style={styles.coordsRow}>
-              <View style={styles.flexOne}>
-                <AppInput
-                  label="Latitude"
-                  value={placeLat}
-                  onChangeText={setPlaceLat}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={styles.flexOne}>
-                <AppInput
-                  label="Longitude"
-                  value={placeLng}
-                  onChangeText={setPlaceLng}
-                  keyboardType="numeric"
-                />
-              </View>
-            </View>
-
-            <View style={styles.actionButtonsRow}>
-              <View style={styles.flexOne}>
-                <AppButton
-                  title="Save Place"
-                  size="md"
-                  onPress={async () => {
-                    const perms = await requestLocationPermissions();
-                    const lat = parseFloat(placeLat);
-                    const lng = parseFloat(placeLng);
-                    if (Number.isNaN(lat) || Number.isNaN(lng)) return;
-                    const updated = await savePlace({
-                      id: placeType,
-                      label: placeType === 'home' ? 'Home' : 'Clinic / Hospital',
-                      latitude: lat,
-                      longitude: lng,
-                      radiusMeters: DEFAULT_RADIUS_METERS[placeType],
-                    });
-                    setSavedPlaces(updated);
-                    setGeofenceStatus(
-                      `Saved ${placeType}. Location: ${perms.fineGranted ? 'Allowed' : 'Denied'}.`
-                    );
-                  }}
-                />
-              </View>
-              <TouchableOpacity
-                style={styles.syncChipBtn}
-                onPress={async () => {
-                  const lat = parseFloat(placeLat);
-                  const lng = parseFloat(placeLng);
-                  if (Number.isNaN(lat) || Number.isNaN(lng)) return;
-                  const matched = await checkGeofenceArrivalAndNotify(lat, lng, todayDoses, true);
-                  setGeofenceStatus(
-                    matched ? `Triggered arrival alert for ${matched.label}.` : 'No pending doses.'
-                  );
-                }}
-              >
-                <Text style={styles.syncChipText}>Test</Text>
-              </TouchableOpacity>
-            </View>
-
-            {savedPlaces.length > 0 && (
-              <Text style={styles.savedPlacesText}>
-                Saved: {savedPlaces.map((p) => `${p.label} (${p.radiusMeters}m)`).join(', ')}
-              </Text>
-            )}
-            {geofenceStatus && (
-              <View style={styles.noticeBanner}>
-                <CheckCircle2 size={14} color="#15803D" />
-                <Text style={styles.noticeText}>{geofenceStatus}</Text>
-              </View>
-            )}
-          </View>
-        )}
-      </Card>
-
-      {/* SECTION 5: LEGAL & PRIVACY */}
+      {/* SECTION 3: LEGAL & PRIVACY */}
       <Card style={styles.settingsCard}>
         <TouchableOpacity
           style={styles.legalRow}

@@ -62,6 +62,16 @@ const MEDICINE_TYPES: { type: MedicineType; label: string }[] = [
   { type: 'other', label: 'Other' },
 ];
 
+const STRENGTH_PRESETS_BY_TYPE: Record<MedicineType, string[]> = {
+  tablet: ['250 mg', '500 mg', '650 mg', '1 gm', '5 mg', '10 mg'],
+  capsule: ['250 mg', '500 mg', '400 mg', '20 mg', '40 mg'],
+  syrup: ['5 ml', '10 ml', '15 ml', '2.5 ml'],
+  drops: ['1 drop', '2 drops', '3 drops', '5 drops'],
+  injection: ['1 ml', '2 ml', '5 ml', '10 IU', '20 IU'],
+  inhaler: ['1 puff', '2 puffs', '100 mcg', '200 mcg'],
+  other: ['1 sachet', '1 patch', '1 scoop', 'Apply thin layer'],
+};
+
 const FOOD_INSTRUCTIONS: { value: FoodInstruction; label: string }[] = [
   { value: 'none', label: 'No food restriction' },
   { value: 'after', label: 'After Food' },
@@ -523,21 +533,6 @@ export function MedicineFormModal({
                 }}
               />
 
-              {/* Strength / Dose Text */}
-              <Text style={styles.label}>
-                Strength / Unit <Text style={styles.required}>*</Text>
-              </Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. 500 mg, 5 mg, 10 ml, 60000 IU"
-                placeholderTextColor={colors.textMuted}
-                value={strengthText}
-                onChangeText={(t) => {
-                  setStrengthText(t);
-                  if (error) setError(null);
-                }}
-              />
-
               {/* Form / Type Selector */}
               <Text style={styles.label}>Medicine Type</Text>
               <ScrollView
@@ -570,6 +565,49 @@ export function MedicineFormModal({
                   );
                 })}
               </ScrollView>
+
+              {/* Dynamic Strength / Unit Presets + Manual Input */}
+              <Text style={styles.label}>
+                Strength / Unit <Text style={styles.required}>*</Text>
+              </Text>
+              <View style={styles.strengthChipsRow}>
+                {STRENGTH_PRESETS_BY_TYPE[type].map((preset) => {
+                  const isSelected = strengthText.trim().toLowerCase() === preset.toLowerCase();
+                  return (
+                    <TouchableOpacity
+                      key={preset}
+                      style={[styles.foodChip, isSelected && styles.foodChipSelected]}
+                      onPress={() => {
+                        setStrengthText(preset);
+                        if (error) setError(null);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      {isSelected && (
+                        <Check size={12} color={colors.primary} strokeWidth={2.5} />
+                      )}
+                      <Text
+                        style={[
+                          styles.foodChipText,
+                          isSelected && styles.foodChipTextSelected,
+                        ]}
+                      >
+                        {preset}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <TextInput
+                style={styles.input}
+                placeholder={`Or enter custom ${type} strength (e.g. ${STRENGTH_PRESETS_BY_TYPE[type][0]})`}
+                placeholderTextColor={colors.textMuted}
+                value={strengthText}
+                onChangeText={(t) => {
+                  setStrengthText(t);
+                  if (error) setError(null);
+                }}
+              />
 
               {/* Food Instruction */}
               <Text style={styles.label}>Food Instruction</Text>
@@ -1499,5 +1537,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.primaryDark,
+  },
+  strengthChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: spacing.sm,
   },
 });

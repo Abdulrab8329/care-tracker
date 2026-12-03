@@ -500,13 +500,20 @@ export class DoseService {
     }
 
     const now = new Date();
+    const todayStr = formatCalendarDate(now, patient.timezone);
+    const todayEndUtc = createUtcTimestamp(todayStr, '23:59', patient.timezone);
+    todayEndUtc.setUTCSeconds(59, 999);
     const windowStartUtc = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
 
     const doses = await prisma.doseEvent.findMany({
       where: {
         patientId,
-        scheduledAt: { gte: windowStartUtc, lte: now },
+        scheduledAt: { gte: windowStartUtc, lte: todayEndUtc },
         status: { not: DoseStatus.CANCELLED },
+        OR: [
+          { scheduledAt: { lte: now } },
+          { status: { in: [DoseStatus.TAKEN, DoseStatus.SKIPPED, DoseStatus.MISSED] } },
+        ],
       },
       include: {
         medicine: {
@@ -522,12 +529,13 @@ export class DoseService {
     const takenLateCount = takenDoses.filter((d) => d.isLate).length;
     const skippedCount = doses.filter((d) => d.status === DoseStatus.SKIPPED).length;
 
-    // Missed: unconfirmed past doses older than 24 hours
-    const missedCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    // Missed: explicitly marked MISSED (cron) or unconfirmed past doses older than 15 minutes
+    const missedCutoff = new Date(now.getTime() - 15 * 60 * 1000);
     const missedCount = doses.filter(
       (d) =>
-        (d.status === DoseStatus.UPCOMING || d.status === DoseStatus.DUE) &&
-        new Date(d.scheduledAt) < missedCutoff
+        d.status === DoseStatus.MISSED ||
+        ((d.status === DoseStatus.UPCOMING || d.status === DoseStatus.DUE) &&
+          new Date(d.scheduledAt) < missedCutoff)
     ).length;
 
     const overallAdherencePercentage =

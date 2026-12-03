@@ -41,13 +41,15 @@ export class InvitationService {
     relation: CaretakerRelation;
     expiresAt: Date;
     invitedPhone: string | null;
+    invitedEmail: string | null;
     patient: {
       id: string;
       name: string;
       colour: string;
     };
   }> {
-    const { relation, invitedPhone } = input;
+    const { relation, invitedPhone, invitedEmail } = input;
+    const normalizedEmail = invitedEmail?.trim().toLowerCase() || null;
 
     // 1. Verify caller has active caretaker access or created the patient
     const patient = await prisma.patient.findFirst({
@@ -96,6 +98,7 @@ export class InvitationService {
         inviterUserId,
         inviteCodeHash,
         invitedPhone: invitedPhone || null,
+        invitedEmail: normalizedEmail,
         relation,
         status: InvitationStatus.PENDING,
         expiresAt,
@@ -113,6 +116,7 @@ export class InvitationService {
         metadata: {
           relation,
           invitedPhone: invitedPhone || null,
+          invitedEmail: normalizedEmail,
           expiresAt,
         },
       },
@@ -124,6 +128,7 @@ export class InvitationService {
       relation: invitation.relation,
       expiresAt: invitation.expiresAt,
       invitedPhone: invitation.invitedPhone,
+      invitedEmail: invitation.invitedEmail,
       patient,
     };
   }
@@ -302,13 +307,46 @@ export class InvitationService {
   }
 
   /**
+   * List active, unexpired pending invitations matching the signed-in user's email.
+   */
+  async listPendingForEmail(userEmail?: string | null) {
+    const normalizedEmail = userEmail?.trim().toLowerCase();
+    if (!normalizedEmail) return [];
+
+    const now = new Date();
+    const invites = await prisma.patientInvitation.findMany({
+      where: {
+        invitedEmail: { equals: normalizedEmail, mode: 'insensitive' },
+        status: InvitationStatus.PENDING,
+        expiresAt: { gt: now },
+      },
+      include: {
+        patient: { select: { id: true, name: true, colour: true } },
+        inviterUser: { select: { name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return invites.map((inv) => ({
+      inviteId: inv.id,
+      patientId: inv.patient.id,
+      patientName: inv.patient.name,
+      patientColour: inv.patient.colour,
+      inviterName: inv.inviterUser.name || inv.inviterUser.email || 'Family Member',
+      relation: inv.relation,
+      expiresAt: inv.expiresAt,
+    }));
+  }
+
+  /**
    * Accept an invitation for an already-authenticated user.
-   * Supports both code-based acceptance and legacy invitationId acceptance.
+   * Supports code-based acceptance, email-bound inviteId acceptance, and legacy caretaker ID acceptance.
    */
   async acceptInvitation(
     userId: string,
     userPhone: string,
-    input: AcceptInvitationInput
+    input: AcceptInvitationInput,
+    userEmail?: string | null
   ): Promise<{
     message: string;
     patient: {
@@ -318,16 +356,15 @@ export class InvitationService {
       userRelation: CaretakerRelation;
     };
   }> {
-    const { code, invitationId } = input;
+    const { code, inviteId, invitationId } = input;
 
-    // Handle code-based acceptance
     if (code) {
       return this.acceptByCode(userId, userPhone, code);
     }
 
-    // Handle legacy ID-based acceptance
-    if (invitationId) {
-      return this.acceptById(userId, userPhone, invitationId);
+    const targetId = inviteId || invitationId;
+    if (targetId) {
+      return this.acceptByInviteId(userId, userPhone, userEmail, targetId);
     }
 
     throw new AppError(400, 'Invalid invitation parameters', 'INVALID_PARAMETERS');
@@ -454,6 +491,101 @@ export class InvitationService {
           entityType: 'PATIENT_INVITATION',
           entityId: invitation.id,
           metadata: { relation: invitation.relation },
+        },
+      });
+
+      return {
+        message: 'Patient profile linked successfully',
+        patient: {
+          id: invitation.patient.id,
+          name: invitation.patient.name,
+          colour: invitation.patient.colour,
+          userRelation: invitation.relation,
+        },
+      };
+    });
+  }
+
+  private async acceptByInviteId(
+    userId: string,
+    userPhone: string,
+    userEmail: string | null | undefined,
+    inviteId: string
+  ): Promise<{
+    message: string;
+    patient: {
+      id: string;
+      name: string;
+      colour: string;
+      userRelation: CaretakerRelation;
+    };
+  }> {
+    const now = new Date();
+    const invitation = await prisma.patientInvitation.findUnique({
+      where: { id: inviteId },
+      include: { patient: true },
+    });
+
+    if (!invitation) {
+      return this.acceptById(userId, userPhone, inviteId);
+    }
+
+    if (invitation.status !== InvitationStatus.PENDING || invitation.expiresAt <= now) {
+      throw new AppError(410, 'This invitation is no longer active', 'INVITATION_EXPIRED');
+    }
+
+    if (
+      invitation.invitedEmail &&
+      invitation.invitedEmail.toLowerCase() !== userEmail?.trim().toLowerCase()
+    ) {
+      throw new AppError(403, 'Email mismatch for this invitation', 'INVITATION_EMAIL_MISMATCH');
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      const updated = await tx.patientInvitation.updateMany({
+        where: {
+          id: inviteId,
+          status: InvitationStatus.PENDING,
+          expiresAt: { gt: now },
+        },
+        data: {
+          status: InvitationStatus.ACCEPTED,
+          acceptedByUserId: userId,
+          acceptedAt: now,
+        },
+      });
+
+      if (updated.count === 0) {
+        throw new AppError(409, 'This invitation has already been used', 'INVITATION_ALREADY_USED');
+      }
+
+      const existingLink = await tx.patientCaretaker.findFirst({
+        where: { patientId: invitation.patientId, userId },
+      });
+
+      if (existingLink?.status === CaretakerStatus.REVOKED) {
+        throw new AppError(403, 'Access was previously revoked', 'CARETAKER_PREVIOUSLY_REVOKED');
+      }
+
+      if (!existingLink) {
+        await tx.patientCaretaker.create({
+          data: {
+            patientId: invitation.patientId,
+            userId,
+            relation: invitation.relation,
+            status: CaretakerStatus.ACTIVE,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          patientId: invitation.patientId,
+          action: 'CARETAKER_ACCEPTED',
+          entityType: 'PATIENT_INVITATION',
+          entityId: invitation.id,
+          metadata: { relation: invitation.relation, via: 'email_banner' },
         },
       });
 

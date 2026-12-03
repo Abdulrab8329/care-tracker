@@ -33,6 +33,7 @@ import {
   setCustomAlarmRingtone,
 } from '../../services/notifications/notifeeAlarmService';
 import { pickAlarmRingtone } from '../../services/notifications/ringtonePickerService';
+import { AlarmToneSetupModal } from '../../components/notifications/AlarmToneSetupModal';
 import {
   checkGeofenceArrivalAndNotify,
   DEFAULT_RADIUS_METERS,
@@ -108,6 +109,7 @@ export function ProfileScreen() {
   });
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
+  const [isSetupModalVisible, setIsSetupModalVisible] = useState(false);
 
   const [isBatteryGuideOpen, setIsBatteryGuideOpen] = useState(false);
   const [selectedOem, setSelectedOem] = useState<string>('xiaomi');
@@ -309,6 +311,13 @@ export function ProfileScreen() {
           </TouchableOpacity>
         </View>
 
+        <TouchableOpacity
+          style={styles.wizardLinkBtn}
+          onPress={() => setIsSetupModalVisible(true)}
+        >
+          <Text style={styles.wizardLinkText}>Open Alarm Sound Setup Wizard</Text>
+        </TouchableOpacity>
+
         {statusMessage && (
           <View style={styles.noticeBanner}>
             <CheckCircle2 size={14} color="#15803D" />
@@ -491,6 +500,17 @@ export function ProfileScreen() {
           </View>
         )}
       </Card>
+
+      <AlarmToneSetupModal
+        visible={isSetupModalVisible}
+        onComplete={async () => {
+          setIsSetupModalVisible(false);
+          const cfg = await getAlarmSoundConfig();
+          setSoundConfig(cfg);
+          const res = await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, user?.id);
+          setStatusMessage(`Ringtone "${cfg.title}" active & ${res.totalScheduled} alarm(s) synced.`);
+        }}
+      />
     </ScrollView>
   );
 }
@@ -825,5 +845,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textSecondary,
     fontWeight: '600',
+  },
+  wizardLinkBtn: {
+    marginTop: spacing.sm,
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  wizardLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+    textDecorationLine: 'underline',
   },
 });

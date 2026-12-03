@@ -175,6 +175,7 @@ model PatientInvitation {
   inviterUserId    String            @map("inviter_user_id")
   inviteCodeHash   String            @unique @map("invite_code_hash")
   invitedPhone     String?           @map("invited_phone_e164")
+  invitedEmail     String?           @map("invited_email")
   relation         CaretakerRelation @default(OTHER)
   status           InvitationStatus  @default(PENDING)
   expiresAt        DateTime          @map("expires_at")
@@ -191,6 +192,7 @@ model PatientInvitation {
   @@index([patientId, status])
   @@index([inviterUserId])
   @@index([invitedPhone, status])
+  @@index([invitedEmail, status])
   @@index([expiresAt])
   @@map("patient_invitations")
 }

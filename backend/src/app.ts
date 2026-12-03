@@ -90,6 +90,7 @@ export function createApp(): Express {
   app.get('/v1/cron/check-missed-doses', asyncHandler(checkMissedDosesHandler));
   app.post('/v1/cron/check-missed-doses', asyncHandler(checkMissedDosesHandler));
   app.use('/v1/invitations', directInvitationsRouter);
+  app.use('/v1/invites', directInvitationsRouter);
   app.use('/v1/patients/:id/invitations', patientInvitationsRouter);
 
   // 404 Route Handler

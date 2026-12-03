@@ -78,15 +78,24 @@ export class InvitationController {
     });
   }
 
+  async listPendingForMe(req: Request, res: Response): Promise<void> {
+    const invites = await invitationService.listPendingForEmail(req.user!.email);
+    res.status(200).json({
+      data: invites,
+      correlationId: req.correlationId,
+    });
+  }
+
   /**
-   * Existing user connects a patient profile via invitation code
+   * Existing user connects a patient profile via invitation code or inviteId
    */
   async accept(req: Request, res: Response): Promise<void> {
     const input = acceptInvitationSchema.parse(req.body);
     const result = await invitationService.acceptInvitation(
       req.user!.userId,
       req.user!.phoneE164 ?? '',
-      input
+      input,
+      req.user!.email
     );
 
     res.status(200).json({

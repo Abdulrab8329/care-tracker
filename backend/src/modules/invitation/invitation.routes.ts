@@ -28,7 +28,14 @@ router.post(
   asyncHandler((req, res) => invitationController.validate(req, res))
 );
 
-// 2. Existing Authenticated User Account Linking via Invitation Code
+// 2. Pending invitations matching logged-in user's Gmail
+router.get(
+  '/pending',
+  authenticateToken,
+  asyncHandler((req, res) => invitationController.listPendingForMe(req, res))
+);
+
+// 3. Existing Authenticated User Account Linking via Invitation Code or inviteId
 router.post(
   '/accept',
   authenticateToken,

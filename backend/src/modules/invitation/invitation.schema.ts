@@ -3,6 +3,13 @@ import { CaretakerRelation } from '@prisma/client';
 
 export const createInvitationSchema = z.object({
   relation: z.nativeEnum(CaretakerRelation).default(CaretakerRelation.OTHER),
+  invitedEmail: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email('Please enter a valid Gmail / email address')
+    .optional()
+    .or(z.literal('')),
   invitedPhone: z
     .string()
     .trim()
@@ -24,12 +31,15 @@ export const registerWithInviteSchema = z.object({
   deviceId: z.string().trim().max(100).optional(),
 });
 
-export const acceptInvitationSchema = z.object({
-  code: z.string().trim().min(4).optional(),
-  invitationId: z.string().uuid().optional(),
-}).refine((data) => data.code || data.invitationId, {
-  message: 'Either invitation code or invitationId must be provided',
-});
+export const acceptInvitationSchema = z
+  .object({
+    code: z.string().trim().min(4).optional(),
+    inviteId: z.string().uuid().optional(),
+    invitationId: z.string().uuid().optional(),
+  })
+  .refine((data) => data.code || data.inviteId || data.invitationId, {
+    message: 'Either invitation code or inviteId must be provided',
+  });
 
 export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
 export type ValidateInvitationInput = z.infer<typeof validateInvitationSchema>;

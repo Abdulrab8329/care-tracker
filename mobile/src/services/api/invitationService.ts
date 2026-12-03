@@ -36,11 +36,22 @@ export interface CreatedInvitation {
   relation: string;
   expiresAt: string;
   invitedPhone: string | null;
+  invitedEmail?: string | null;
   patient: {
     id: string;
     name: string;
     colour: string;
   };
+}
+
+export interface PendingInviteForMe {
+  inviteId: string;
+  patientId: string;
+  patientName: string;
+  patientColour: string;
+  inviterName: string;
+  relation: string;
+  expiresAt: string;
 }
 
 export const InvitationService = {
@@ -79,25 +90,31 @@ export const InvitationService = {
    * Existing authenticated user connects to a patient profile using an invitation code
    */
   async acceptInvitationByCode(code: string): Promise<{ message: string; patient: any }> {
-    const response = await apiClient.post('/invitations/accept', { code: code.trim() });
+    const response = await apiClient.post('/invites/accept', { code: code.trim() });
     return response.data?.data;
   },
 
+  async acceptInvitationById(inviteId: string): Promise<{ message: string; patient: any }> {
+    const response = await apiClient.post('/invites/accept', { inviteId });
+    return response.data?.data;
+  },
+
+  async getPendingForMe(): Promise<PendingInviteForMe[]> {
+    const response = await apiClient.get('/invites/pending');
+    return response.data?.data || [];
+  },
+
   /**
-   * Caretaker generates a new invitation code for a family member
+   * Caretaker generates a new invitation code (optionally bound to a Gmail address)
    */
   async createInvitation(
     patientId: string,
     relation: string = 'OTHER',
-    invitedPhone?: string
+    invitedEmail?: string
   ): Promise<CreatedInvitation> {
-    const payload: any = { relation };
-    if (invitedPhone?.trim()) {
-      let normalized = invitedPhone.trim().replace(/\s+/g, '');
-      if (!normalized.startsWith('+')) {
-        normalized = `+91${normalized}`;
-      }
-      payload.invitedPhone = normalized;
+    const payload: { relation: string; invitedEmail?: string } = { relation };
+    if (invitedEmail?.trim()) {
+      payload.invitedEmail = invitedEmail.trim().toLowerCase();
     }
 
     const response = await apiClient.post(`/patients/${patientId}/invitations`, payload);

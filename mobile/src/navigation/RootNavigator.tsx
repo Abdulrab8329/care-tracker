@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { UserPlus, X } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePatientStore } from '../store/usePatientStore';
 import { usePatientManagement } from '../hooks/usePatientManagement';
@@ -27,6 +28,12 @@ import {
   handleNotifeeActionEvent,
 } from '../services/notifications/alarmActionHandler';
 import { AlarmSyncEngine } from '../services/notifications/alarmSyncEngine';
+import { InvitationService, PendingInviteForMe } from '../services/api/invitationService';
+import { PersistentStorage } from '../services/storage/persistentStorage';
+import {
+  ALARM_TONE_SETUP_DONE_KEY,
+  AlarmToneSetupModal,
+} from '../components/notifications/AlarmToneSetupModal';
 import { colors } from '../theme/colors';
 
 export function RootNavigator() {
@@ -38,6 +45,9 @@ export function RootNavigator() {
   const bootstrapData = usePatientStore((s) => s.bootstrapData);
   const [currentTab, setCurrentTab] = useState<MainTabType>('today');
   const [isAddPatientModalVisible, setIsAddPatientModalVisible] = useState(false);
+  const [pendingInvites, setPendingInvites] = useState<PendingInviteForMe[]>([]);
+  const [isConnectingInvite, setIsConnectingInvite] = useState(false);
+  const [showAlarmSetupModal, setShowAlarmSetupModal] = useState(false);
 
   const patients = usePatientStore((s) => s.patients);
   const todayDoses = usePatientStore((s) => s.todayDoses);
@@ -60,6 +70,9 @@ export function RootNavigator() {
   useEffect(() => {
     if (isAuthenticated || currentStep === 'authenticated') {
       bootstrapData();
+      InvitationService.getPendingForMe()
+        .then(setPendingInvites)
+        .catch(() => {});
       flushOfflineDoseActions().catch(() => {});
       syncFcmToken().catch(() => {});
       const unsubscribeRefresh = subscribeFcmTokenRefresh();
@@ -78,6 +91,38 @@ export function RootNavigator() {
 
   // Calculate total due doses across all patients for the tab badge
   const dueCount = todayDoses.filter((d) => d.status === 'due').length;
+
+  const handleAcceptPendingInvite = async (invite: PendingInviteForMe) => {
+    if (isConnectingInvite) return;
+    setIsConnectingInvite(true);
+    try {
+      await InvitationService.acceptInvitationById(invite.inviteId);
+      await bootstrapData();
+      const freshState = usePatientStore.getState();
+      await AlarmSyncEngine.syncTodayAlarmsToNative(
+        freshState.patients,
+        freshState.todayDoses,
+        authUserId
+      );
+      setPendingInvites((prev) => prev.filter((p) => p.inviteId !== invite.inviteId));
+      const setupDone = await PersistentStorage.getItem(ALARM_TONE_SETUP_DONE_KEY);
+      if (setupDone !== '1') {
+        setShowAlarmSetupModal(true);
+      } else {
+        Alert.alert(
+          'Connected',
+          `You are now connected to ${invite.patientName}'s medicine schedule.`
+        );
+      }
+    } catch (err: any) {
+      Alert.alert(
+        'Unable to Connect',
+        err?.response?.data?.error?.message || err?.message || 'Please try again.'
+      );
+    } finally {
+      setIsConnectingInvite(false);
+    }
+  };
 
   // Unauthenticated Flow
   if (currentStep === 'phone') {
@@ -108,6 +153,36 @@ export function RootNavigator() {
         />
       )}
 
+      {/* Auto-Detected Pending Email Invite Banner */}
+      {pendingInvites.length > 0 && (
+        <View style={styles.inviteBanner}>
+          <UserPlus size={18} color={colors.primary} />
+          <View style={styles.inviteBannerTextCol}>
+            <Text style={styles.inviteBannerTitle} numberOfLines={1}>
+              {pendingInvites[0].inviterName} invited you to MedTracker
+            </Text>
+            <Text style={styles.inviteBannerSub} numberOfLines={1}>
+              Profile: {pendingInvites[0].patientName}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.inviteConnectBtn}
+            disabled={isConnectingInvite}
+            onPress={() => handleAcceptPendingInvite(pendingInvites[0])}
+          >
+            <Text style={styles.inviteConnectBtnText}>
+              {isConnectingInvite ? '...' : 'Connect'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setPendingInvites((prev) => prev.slice(1))}
+            style={styles.inviteDismissBtn}
+          >
+            <X size={16} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Main Tab Screen Content */}
       <View style={styles.screenContainer}>
         {currentTab === 'today' && <TodayScreen />}
@@ -133,6 +208,19 @@ export function RootNavigator() {
           return !!created;
         }}
       />
+
+      <AlarmToneSetupModal
+        visible={showAlarmSetupModal}
+        onComplete={async () => {
+          setShowAlarmSetupModal(false);
+          const freshState = usePatientStore.getState();
+          await AlarmSyncEngine.syncTodayAlarmsToNative(
+            freshState.patients,
+            freshState.todayDoses,
+            authUserId
+          );
+        }}
+      />
     </View>
   );
 }
@@ -145,5 +233,42 @@ const styles = StyleSheet.create({
   screenContainer: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  inviteBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.primaryLight,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.primaryBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  inviteBannerTextCol: {
+    flex: 1,
+  },
+  inviteBannerTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  inviteBannerSub: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  inviteConnectBtn: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  inviteConnectBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  inviteDismissBtn: {
+    padding: 4,
   },
 });

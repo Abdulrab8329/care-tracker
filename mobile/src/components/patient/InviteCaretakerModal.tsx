@@ -9,9 +9,9 @@ import {
   Platform,
   ScrollView,
   Share,
-  ActivityIndicator,
+  Linking,
 } from 'react-native';
-import { UserPlus, X, Info, KeyRound, Share2, Copy, Check, Clock, Phone } from 'lucide-react-native';
+import { UserPlus, X, Info, KeyRound, Share2, Clock, MessageCircle } from 'lucide-react-native';
 import { CaretakerInviteFormData } from '../../types/patient';
 import { AppInput } from '../common/AppInput';
 import { AppButton } from '../common/AppButton';
@@ -50,10 +50,6 @@ function mapRelationToBackend(rel: string): string {
       return 'SIBLING';
     case 'Nurse / Attendant':
       return 'CAREGIVER';
-    case 'Mother':
-      return 'MOTHER';
-    case 'Father':
-      return 'FATHER';
     default:
       return 'OTHER';
   }
@@ -64,38 +60,29 @@ export function InviteCaretakerModal({
   patientId,
   patientName,
   onClose,
-  onInvite,
 }: InviteCaretakerModalProps) {
-  const [activeTab, setActiveTab] = useState<'code' | 'phone'>('code');
-
-  // Shared Code State
   const [codeRelation, setCodeRelation] = useState(CARETAKER_RELATIONS[0]);
-  const [targetedPhone, setTargetedPhone] = useState('');
+  const [invitedEmail, setInvitedEmail] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedInvite, setGeneratedInvite] = useState<CreatedInvitation | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  // Phone Invite State
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [relation, setRelation] = useState(CARETAKER_RELATIONS[0]);
   const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleResetAndClose = () => {
-    setName('');
-    setPhone('');
-    setTargetedPhone('');
+    setInvitedEmail('');
     setGeneratedInvite(null);
-    setCopied(false);
     setError(null);
     onClose();
   };
 
-  // Generate Invitation Code
   const handleGenerateCode = async () => {
     if (!patientId) {
-      setError('Patient ID is required to generate invitation code');
+      setError('Patient ID is required to generate an invitation');
+      return;
+    }
+
+    const trimmedEmail = invitedEmail.trim().toLowerCase();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid Gmail address or leave it blank');
       return;
     }
 
@@ -107,53 +94,44 @@ export function InviteCaretakerModal({
       const res = await InvitationService.createInvitation(
         patientId,
         backendRel,
-        targetedPhone.trim() || undefined
+        trimmedEmail || undefined
       );
       setGeneratedInvite(res);
     } catch (err: any) {
-      const msg = err.response?.data?.error?.message || err.message || 'Unable to generate invitation code';
+      const msg =
+        err.response?.data?.error?.message ||
+        err.message ||
+        'Unable to generate invitation code';
       setError(msg);
     } finally {
       setIsGenerating(false);
     }
   };
 
-  // Share via WhatsApp / System Sheet
-  const handleShareCode = async () => {
-    if (!generatedInvite) return;
-    try {
-      await Share.share({
-        message: `Hi! I have set up ${patientName}'s medicine reminders on CareTracker.\n\nOpen CareTracker and use this invitation code to connect:\n👉 ${generatedInvite.code}\n\n(Code is valid for 24 hours. No registration fee required.)`,
-      });
-    } catch (err) {
-      console.warn('[SHARE] Error sharing code:', err);
-    }
+  const buildShareMessage = () => {
+    if (!generatedInvite) return '';
+    return `Hi! I set up ${patientName}'s medicine reminders on MedTracker.\n\nSign in with Google and use this code to connect:\n👉 ${generatedInvite.code}\n\n(Valid for 24 hours.)`;
   };
 
-  // Submit direct phone invite
-  const handleSubmitPhone = async () => {
-    if (!name.trim()) {
-      setError('Please enter the caretaker full name');
-      return;
+  const handleShareWhatsApp = async () => {
+    if (!generatedInvite) return;
+    const text = buildShareMessage();
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    try {
+      const supported = await Linking.canOpenURL(waUrl);
+      if (supported) {
+        await Linking.openURL(waUrl);
+        return;
+      }
+    } catch {
+      // Fallback to system share sheet
     }
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (cleanPhone.length < 10) {
-      setError('Please enter a valid 10-digit mobile number');
-      return;
-    }
+    await Share.share({ message: text }).catch(() => {});
+  };
 
-    setError(null);
-    setIsSubmitting(true);
-    const success = await onInvite({
-      name: name.trim(),
-      phone: `+91 ${cleanPhone}`,
-      relation,
-    });
-    setIsSubmitting(false);
-
-    if (success) {
-      handleResetAndClose();
-    }
+  const handleShareSystem = async () => {
+    if (!generatedInvite) return;
+    await Share.share({ message: buildShareMessage() }).catch(() => {});
   };
 
   return (
@@ -168,16 +146,15 @@ export function InviteCaretakerModal({
         style={styles.overlay}
       >
         <View style={styles.modalContent}>
-          {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <View style={styles.iconCircle}>
                 <UserPlus size={20} color={colors.primary} strokeWidth={2} />
               </View>
               <View>
-                <Text style={styles.title}>Invite Family Caretaker</Text>
+                <Text style={styles.title}>Invite Family Member</Text>
                 <Text style={styles.subtitle}>
-                  For {patientName} • Grant medicine management rights
+                  For {patientName} • Connect via Gmail or code
                 </Text>
               </View>
             </View>
@@ -186,189 +163,34 @@ export function InviteCaretakerModal({
             </TouchableOpacity>
           </View>
 
-          {/* Tab Selector */}
-          <View style={styles.tabBar}>
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'code' && styles.tabItemActive]}
-              activeOpacity={0.8}
-              onPress={() => {
-                setActiveTab('code');
-                setError(null);
-              }}
-            >
-              <KeyRound size={15} color={activeTab === 'code' ? colors.primary : colors.textSecondary} />
-              <Text style={[styles.tabText, activeTab === 'code' && styles.tabTextActive]}>
-                Invitation Code (Free)
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'phone' && styles.tabItemActive]}
-              activeOpacity={0.8}
-              onPress={() => {
-                setActiveTab('phone');
-                setError(null);
-              }}
-            >
-              <Phone size={15} color={activeTab === 'phone' ? colors.primary : colors.textSecondary} />
-              <Text style={[styles.tabText, activeTab === 'phone' && styles.tabTextActive]}>
-                Direct Phone
-              </Text>
-            </TouchableOpacity>
-          </View>
-
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
           >
-            {/* Error Banner */}
             {error && (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             )}
 
-            {/* TAB 1: INVITATION CODE GENERATION */}
-            {activeTab === 'code' && (
+            {!generatedInvite ? (
               <View style={styles.tabContent}>
-                {!generatedInvite ? (
-                  <>
-                    <View style={styles.noticeBox}>
-                      <Info size={16} color={colors.primary} style={styles.noticeIcon} />
-                      <Text style={styles.noticeText}>
-                        Generate a secure 8-character invitation code. Your family member can enter this code in CareTracker to instantly link to {patientName}'s medicine schedule with zero SMS delays.
-                      </Text>
-                    </View>
+                <View style={styles.noticeBox}>
+                  <Info size={16} color={colors.primary} style={styles.noticeIcon} />
+                  <Text style={styles.noticeText}>
+                    Enter their Gmail for instant 1-tap connect when they sign in, or leave blank to share an invite code via WhatsApp.
+                  </Text>
+                </View>
 
-                    {/* Role / Relation */}
-                    <Text style={styles.fieldLabel}>Role / Relation to Patient</Text>
-                    <View style={styles.relationGrid}>
-                      {CARETAKER_RELATIONS.map((rel) => {
-                        const isSelected = codeRelation === rel;
-                        return (
-                          <TouchableOpacity
-                            key={rel}
-                            activeOpacity={0.75}
-                            onPress={() => setCodeRelation(rel)}
-                            style={[
-                              styles.relationChip,
-                              isSelected && styles.relationChipActive,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.relationChipText,
-                                isSelected && styles.relationChipTextActive,
-                              ]}
-                            >
-                              {rel}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-
-                    {/* Optional Targeted Phone */}
-                    <AppInput
-                      label="Target Mobile Number (Optional)"
-                      prefix="+91"
-                      placeholder="Leave blank for open share"
-                      keyboardType="phone-pad"
-                      maxLength={10}
-                      value={targetedPhone}
-                      onChangeText={setTargetedPhone}
-                    />
-
-                    <AppButton
-                      title={isGenerating ? 'Generating...' : 'Generate 24h Invitation Code'}
-                      icon={<KeyRound size={17} color="#FFFFFF" strokeWidth={2.5} />}
-                      onPress={handleGenerateCode}
-                      disabled={isGenerating}
-                      size="lg"
-                      style={styles.generateBtn}
-                    />
-                  </>
-                ) : (
-                  /* Generated Code Presentation Card */
-                  <View style={styles.successCard}>
-                    <Text style={styles.successSub}>
-                      Share this code with your family member:
-                    </Text>
-
-                    <View style={styles.codeBadge}>
-                      <Text style={styles.codeText}>{generatedInvite.code}</Text>
-                    </View>
-
-                    <View style={styles.timerRow}>
-                      <Clock size={14} color="#D97706" />
-                      <Text style={styles.timerText}>
-                        Single-use • Expires in 24 hours
-                      </Text>
-                    </View>
-
-                    <Text style={styles.instructionsText}>
-                      When they open CareTracker, they can tap <Text style={styles.bold}>"I Have an Invitation Code"</Text> and enter this code to instantly access {patientName}'s medicines and reminders.
-                    </Text>
-
-                    <View style={styles.shareButtonsRow}>
-                      <AppButton
-                        title="Share via WhatsApp / SMS"
-                        icon={<Share2 size={16} color="#FFFFFF" strokeWidth={2.2} />}
-                        onPress={handleShareCode}
-                        size="md"
-                        style={styles.shareBtn}
-                      />
-                      <AppButton
-                        title="Done"
-                        variant="outline"
-                        onPress={handleResetAndClose}
-                        size="md"
-                        style={styles.doneBtn}
-                      />
-                    </View>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* TAB 2: DIRECT PHONE INVITE */}
-            {activeTab === 'phone' && (
-              <View style={styles.tabContent}>
-                {/* Caretaker Name */}
-                <AppInput
-                  label="Caretaker Name"
-                  placeholder="e.g. Priya Raman, Dr. Anita"
-                  value={name}
-                  onChangeText={(text) => {
-                    setName(text);
-                    if (error) setError(null);
-                  }}
-                />
-
-                {/* Mobile Number */}
-                <AppInput
-                  label="Mobile Number (India)"
-                  prefix="+91"
-                  placeholder="Enter 10-digit number"
-                  keyboardType="phone-pad"
-                  maxLength={10}
-                  value={phone}
-                  onChangeText={(text) => {
-                    setPhone(text);
-                    if (error) setError(null);
-                  }}
-                />
-
-                {/* Relationship Chips */}
                 <Text style={styles.fieldLabel}>Role / Relation to Patient</Text>
                 <View style={styles.relationGrid}>
                   {CARETAKER_RELATIONS.map((rel) => {
-                    const isSelected = relation === rel;
+                    const isSelected = codeRelation === rel;
                     return (
                       <TouchableOpacity
                         key={rel}
                         activeOpacity={0.75}
-                        onPress={() => setRelation(rel)}
+                        onPress={() => setCodeRelation(rel)}
                         style={[
                           styles.relationChip,
                           isSelected && styles.relationChipActive,
@@ -387,31 +209,78 @@ export function InviteCaretakerModal({
                   })}
                 </View>
 
-                {/* Pilot Notice */}
-                <View style={styles.infoBox}>
-                  <Info size={16} color={colors.primaryDark} strokeWidth={2} style={styles.infoIcon} />
-                  <Text style={styles.infoText}>
-                    Direct invitations require the caretaker's phone number to match their login. For immediate access without SMS, recommend using the "Invitation Code" tab.
-                  </Text>
+                <AppInput
+                  label="Family Member Gmail (Optional)"
+                  placeholder="e.g. mom@gmail.com"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={invitedEmail}
+                  onChangeText={(t) => {
+                    setInvitedEmail(t);
+                    if (error) setError(null);
+                  }}
+                />
+
+                <AppButton
+                  title={isGenerating ? 'Generating...' : 'Generate Invitation'}
+                  icon={<KeyRound size={17} color="#FFFFFF" strokeWidth={2.5} />}
+                  onPress={handleGenerateCode}
+                  disabled={isGenerating}
+                  size="lg"
+                  style={styles.generateBtn}
+                />
+              </View>
+            ) : (
+              <View style={styles.successCard}>
+                <Text style={styles.successSub}>
+                  {generatedInvite.invitedEmail
+                    ? `Invite ready for ${generatedInvite.invitedEmail}`
+                    : 'Share this code with your family member:'}
+                </Text>
+
+                <View style={styles.codeBadge}>
+                  <Text style={styles.codeText}>{generatedInvite.code}</Text>
                 </View>
 
-                {/* Action Buttons */}
-                <View style={styles.actionsRow}>
-                  <AppButton
-                    title="Cancel"
-                    variant="outline"
-                    onPress={handleResetAndClose}
-                    fullWidth={false}
-                    style={styles.cancelBtn}
-                  />
-                  <AppButton
-                    title="Send Invite"
-                    variant="primary"
-                    onPress={handleSubmitPhone}
-                    loading={isSubmitting}
-                    fullWidth={false}
-                    style={styles.saveBtn}
-                  />
+                <View style={styles.timerRow}>
+                  <Clock size={14} color="#D97706" />
+                  <Text style={styles.timerText}>Single-use • Expires in 24 hours</Text>
+                </View>
+
+                <Text style={styles.instructionsText}>
+                  {generatedInvite.invitedEmail
+                    ? `When they sign in with ${generatedInvite.invitedEmail}, they'll see a 1-tap Connect banner automatically (or can enter this code as a fallback).`
+                    : `When they open MedTracker, they can tap "Join" or "I Have an Invitation Code" and enter this code.`}
+                </Text>
+
+                <View style={styles.shareButtonsRow}>
+                  <TouchableOpacity
+                    style={styles.whatsappBtn}
+                    activeOpacity={0.85}
+                    onPress={handleShareWhatsApp}
+                  >
+                    <MessageCircle size={17} color="#FFFFFF" strokeWidth={2.3} />
+                    <Text style={styles.whatsappBtnText}>Share on WhatsApp</Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.secondaryShareRow}>
+                    <TouchableOpacity
+                      style={styles.systemShareBtn}
+                      activeOpacity={0.8}
+                      onPress={handleShareSystem}
+                    >
+                      <Share2 size={15} color={colors.primary} />
+                      <Text style={styles.systemShareText}>More Options</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.doneChipBtn}
+                      activeOpacity={0.8}
+                      onPress={handleResetAndClose}
+                    >
+                      <Text style={styles.doneChipText}>Done</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
             )}
@@ -425,7 +294,7 @@ export function InviteCaretakerModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     justifyContent: 'flex-end',
   },
   modalContent: {
@@ -433,15 +302,13 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: borderRadius.xl,
     borderTopRightRadius: borderRadius.xl,
     maxHeight: '90%',
-    paddingBottom: 24,
+    paddingBottom: spacing.xl,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.md,
+    padding: spacing.lg,
     borderBottomWidth: 1,
     borderBottomColor: colors.cardBorder,
   },
@@ -452,59 +319,25 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   title: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '800',
     color: colors.textPrimary,
   },
   subtitle: {
     fontSize: 12,
     color: colors.textSecondary,
-    marginTop: 1,
+    marginTop: 2,
   },
   closeBtn: {
-    padding: spacing.xs,
-  },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: colors.background,
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    borderRadius: borderRadius.md,
-    padding: 3,
-  },
-  tabItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    borderRadius: borderRadius.sm,
-  },
-  tabItemActive: {
-    backgroundColor: colors.surface,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  tabTextActive: {
-    fontWeight: '700',
-    color: colors.primary,
+    padding: 6,
   },
   scrollBody: {
     padding: spacing.lg,
@@ -517,7 +350,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FECACA',
     borderRadius: borderRadius.md,
-    padding: spacing.md,
+    padding: spacing.sm,
     marginBottom: spacing.sm,
   },
   errorText: {
@@ -529,10 +362,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: colors.primaryLight,
     borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
     padding: spacing.md,
-    gap: spacing.sm,
+    gap: 8,
+    alignItems: 'flex-start',
   },
   noticeIcon: {
     marginTop: 2,
@@ -547,24 +379,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.textPrimary,
-    marginBottom: 2,
   },
   relationGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.xs,
+    gap: 8,
   },
   relationChip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: borderRadius.full,
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.cardBorder,
-    backgroundColor: colors.surface,
   },
   relationChipActive: {
-    borderColor: colors.primary,
     backgroundColor: colors.primaryLight,
+    borderColor: colors.primaryBorder,
   },
   relationChipText: {
     fontSize: 12,
@@ -576,29 +407,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   generateBtn: {
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
   successCard: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: borderRadius.xl,
-    borderWidth: 1.5,
-    borderColor: colors.primaryBorder,
-    padding: spacing.lg,
     alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
   },
   successSub: {
-    fontSize: 13,
+    fontSize: 14,
+    fontWeight: '600',
     color: colors.textSecondary,
-    marginBottom: spacing.md,
+    textAlign: 'center',
   },
   codeBadge: {
     backgroundColor: colors.primaryLight,
     borderWidth: 2,
-    borderColor: colors.primary,
-    paddingVertical: 14,
-    paddingHorizontal: spacing.xl,
+    borderColor: colors.primaryBorder,
     borderRadius: borderRadius.lg,
-    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
   },
   codeText: {
     fontSize: 26,
@@ -609,62 +437,70 @@ const styles = StyleSheet.create({
   timerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    marginBottom: spacing.md,
+    gap: 6,
   },
   timerText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#D97706',
+    fontWeight: '700',
+    color: '#B45309',
   },
   instructionsText: {
-    fontSize: 13,
-    color: colors.textPrimary,
+    fontSize: 12,
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 18,
-    marginBottom: spacing.lg,
-  },
-  bold: {
-    fontWeight: '700',
   },
   shareButtonsRow: {
     width: '100%',
     gap: spacing.sm,
+    marginTop: spacing.xs,
   },
-  shareBtn: {
-    width: '100%',
-  },
-  doneBtn: {
-    width: '100%',
-  },
-  infoBox: {
+  whatsappBtn: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#16A34A',
+    paddingVertical: 13,
+    borderRadius: borderRadius.lg,
+  },
+  whatsappBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  secondaryShareRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  systemShareBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.primaryLight,
+    paddingVertical: 11,
     borderRadius: borderRadius.md,
+  },
+  systemShareText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  doneChipBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.cardBorder,
-    padding: spacing.md,
-    gap: spacing.sm,
+    paddingVertical: 11,
+    borderRadius: borderRadius.md,
   },
-  infoIcon: {
-    marginTop: 2,
-  },
-  infoText: {
-    flex: 1,
-    fontSize: 12,
+  doneChipText: {
+    fontSize: 13,
+    fontWeight: '700',
     color: colors.textSecondary,
-    lineHeight: 17,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  cancelBtn: {
-    flex: 1,
-  },
-  saveBtn: {
-    flex: 1.5,
   },
 });

@@ -6,6 +6,7 @@ import {
   EmitterSubscription,
 } from 'react-native';
 import { triggerInstantNotifeeAlarm } from './notifeeAlarmService';
+import type { OfflineDoseActionPayload } from '../api/doseService';
 
 const { AlarmBridgeModule } = NativeModules;
 
@@ -143,6 +144,26 @@ export const NativeAlarmService = {
   async clearAllAlarms(): Promise<boolean> {
     if (!this.isNativeModuleAvailable()) return false;
     return AlarmBridgeModule.clearAllAlarms();
+  },
+
+  async setAlarmRingtoneUri(uri?: string | null): Promise<void> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.setAlarmRingtoneUri) return;
+    await AlarmBridgeModule.setAlarmRingtoneUri(uri || null).catch(() => {});
+  },
+
+  async drainNativeQueuedActions(): Promise<OfflineDoseActionPayload[]> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.drainNativeQueuedActions) return [];
+    try {
+      const items = await AlarmBridgeModule.drainNativeQueuedActions();
+      return Array.isArray(items) ? items : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async scheduleBackgroundSync(): Promise<void> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.scheduleBackgroundSync) return;
+    await AlarmBridgeModule.scheduleBackgroundSync().catch(() => {});
   },
 
   /**

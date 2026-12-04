@@ -7,9 +7,8 @@ import {
 } from './nativeAlarmService';
 import {
   cancelAllAlarmsForPatient,
-  cancelPatientDoseAlarms,
-  clearLegacyKotlinAlarmsOnce,
-  schedulePatientDoseAlarms,
+  cancelAllScheduledDoseTriggers,
+  ensureDoseChannels,
 } from './notifeeAlarmService';
 import { groupDosesByTime } from '../../utils/doseGrouping';
 import { PersistentStorage } from '../storage/persistentStorage';
@@ -25,8 +24,8 @@ export interface AlarmSyncResult {
 
 export const AlarmSyncEngine = {
   /**
-   * Syncs today's pending/due doses via @notifee/react-native (single alarm engine)
-   * for all patients who have 'alarmsEnabledOnThisDevice' active on this phone.
+   * Syncs today's pending/due doses via native AlarmManager.setAlarmClock
+   * (with Notifee triggers cleared to prevent duplicates) for all eligible patients.
    */
   async syncTodayAlarmsToNative(
     patients: Patient[],
@@ -43,7 +42,9 @@ export const AlarmSyncEngine = {
       };
     }
 
-    await clearLegacyKotlinAlarmsOnce(() => NativeAlarmService.clearAllAlarms());
+    await ensureDoseChannels();
+    await cancelAllScheduledDoseTriggers();
+
     const exactAlarmGranted = NativeAlarmService.isNativeModuleAvailable()
       ? await NativeAlarmService.checkExactAlarmPermission().catch(() => true)
       : true;
@@ -59,12 +60,18 @@ export const AlarmSyncEngine = {
     const disabledPatients = patients.filter((p) => !isPatientAlarmEnabled(p));
     await Promise.all(disabledPatients.map((p) => cancelAllAlarmsForPatient(p.id)));
 
+    const existingNativeAlarms = await NativeAlarmService.getScheduledAlarms().catch(() => []);
+    for (const existing of existingNativeAlarms) {
+      if (disabledPatients.some((p) => p.id === existing.patientId) && existing.notificationId != null) {
+        await NativeAlarmService.cancelAlarm(existing.id, existing.notificationId).catch(() => {});
+      }
+    }
+
     const eligiblePatients = patients.filter(isPatientAlarmEnabled);
     const scheduledAlarms: AlarmItem[] = [];
     const now = Date.now();
 
     for (const patient of eligiblePatients) {
-      // Cancel triggers for any already-acted doses (taken/skipped)
       const actedGroups = groupDosesByTime(
         todayDoses.filter(
           (d) =>
@@ -74,8 +81,9 @@ export const AlarmSyncEngine = {
         )
       );
       for (const acted of actedGroups) {
-        const actedKey = `${patient.id}_${acted.scheduledTime.replace(/[^a-zA-Z0-9]/g, '')}`;
-        await cancelPatientDoseAlarms(`alarm_${actedKey}`);
+        const actedId = `alarm_${patient.id}_${acted.scheduledTime.replace(/[^a-zA-Z0-9]/g, '')}`;
+        const notifId = generateDeterministicNotificationId(patient.id, acted.scheduledTime);
+        await NativeAlarmService.cancelAlarm(actedId, notifId).catch(() => {});
       }
 
       const patientDoses = todayDoses.filter(
@@ -89,7 +97,6 @@ export const AlarmSyncEngine = {
       for (const group of groups) {
         const scheduledTimeMs = new Date(group.scheduledAt).getTime();
 
-        // If time already passed by more than 15 minutes, skip scheduling past alarm
         if (scheduledTimeMs < now - 15 * 60 * 1000) {
           continue;
         }
@@ -115,7 +122,6 @@ export const AlarmSyncEngine = {
           patient.id,
           group.scheduledTime
         );
-        const imageUrl = group.doses.find((d) => d.imageUrl)?.imageUrl || undefined;
 
         const alarmItem: AlarmItem = {
           id: `alarm_${alarmKey}`,
@@ -137,21 +143,10 @@ export const AlarmSyncEngine = {
         };
 
         try {
-          await schedulePatientDoseAlarms({
-            alarmId: alarmItem.id,
-            patientId: alarmItem.patientId,
-            patientName: alarmItem.patientName,
-            patientColor: alarmItem.patientColor,
-            title: alarmItem.title,
-            body: alarmItem.body,
-            preReminderBody: body,
-            timestampMs: scheduledTimeMs,
-            doseIds: group.doses.map((d) => d.id),
-            imageUrl,
-          });
+          await NativeAlarmService.scheduleAlarm(alarmItem);
           scheduledAlarms.push(alarmItem);
         } catch (e) {
-          console.warn('Failed to schedule Notifee alarm item:', e);
+          console.warn('Failed to schedule native alarm item:', e);
         }
       }
     }

@@ -72,6 +72,7 @@ export async function sendCaretakerAlert(payload: CaretakerAlertPayload): Promis
         priority: 'high',
         notification: {
           channelId: 'caretaker_alerts_v2',
+          icon: 'ic_notification',
           sound: 'default',
           color: '#2563EB',
         },

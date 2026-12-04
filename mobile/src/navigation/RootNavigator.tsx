@@ -124,6 +124,19 @@ export function RootNavigator() {
       const ringerSub = nativeEmitter?.addListener('onRingerModeChanged', () => {
         resyncTriggerChannelsForRingerMode().catch(() => {});
       });
+      const nativeActionSub = nativeEmitter?.addListener('onNativeDoseAction', (payload: any) => {
+        try {
+          const meds = JSON.parse(payload?.medicinesJson || '[]');
+          const doseIds: string[] = Array.isArray(meds) ? meds.map((m: any) => m?.id).filter(Boolean) : [];
+          if (doseIds.length > 0) {
+            const store = usePatientStore.getState();
+            if (payload?.action === 'TAKEN') store.applyLocalDoseStatus(doseIds, 'taken');
+            else if (payload?.action === 'SKIPPED') store.applyLocalDoseStatus(doseIds, 'skipped');
+            else if (payload?.action === 'SNOOZED') store.applyLocalSnooze(doseIds, 10);
+          }
+        } catch {}
+        flushDoseActionQueue().catch(() => {});
+      });
       return () => {
         unsubscribeRefresh();
         unsubscribeForeground();
@@ -131,6 +144,7 @@ export function RootNavigator() {
         appStateSub.remove();
         netSub?.remove();
         ringerSub?.remove();
+        nativeActionSub?.remove();
       };
     }
     return undefined;

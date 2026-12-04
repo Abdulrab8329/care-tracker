@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -95,8 +96,11 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
     private fun registerNetworkCallback() {
         try {
             val cm = reactContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val activeCaps = cm.getNetworkCapabilities(cm.activeNetwork)
+            val initiallyOnline = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                private var wasLost = false
+                private var wasLost = !initiallyOnline
 
                 override fun onAvailable(network: Network) {
                     if (wasLost) {
@@ -117,7 +121,55 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun scheduleAlarm(readableMap: ReadableMap, promise: Promise) {
-        // Legacy Kotlin AlarmScheduler disabled — @notifee/react-native is the single alarm engine.
+        try {
+            val alarm = AlarmData(
+                id = readableMap.getString("id") ?: "",
+                notificationId = if (readableMap.hasKey("notificationId")) readableMap.getInt("notificationId") else 0,
+                patientId = readableMap.getString("patientId") ?: "",
+                patientName = readableMap.getString("patientName") ?: "Patient",
+                patientColor = readableMap.getString("patientColor") ?: "#2563EB",
+                title = readableMap.getString("title") ?: "MedTracker — Medicine Reminder",
+                body = readableMap.getString("body") ?: "Time to take your scheduled medicines",
+                timestampMs = readableMap.getDouble("timestampMs").toLong(),
+                medicinesJson = readableMap.getString("medicinesJson") ?: "[]"
+            )
+            promise.resolve(AlarmScheduler.scheduleAlarm(reactContext, alarm))
+        } catch (e: Exception) {
+            promise.reject("SCHEDULE_FAILED", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun setAlarmRingtoneUri(uri: String?, promise: Promise) {
+        AlarmStorage.saveRingtoneUri(reactContext, uri)
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun drainNativeQueuedActions(promise: Promise) {
+        try {
+            val arr = AlarmStorage.drainOfflineActions(reactContext)
+            val result = Arguments.createArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val map = Arguments.createMap().apply {
+                    putString("eventId", obj.optString("eventId", ""))
+                    putString("doseId", obj.optString("doseId", ""))
+                    putString("action", obj.optString("action", "TAKEN"))
+                    putString("actionAt", obj.optString("actionAt", ""))
+                    if (obj.has("timezone")) putString("timezone", obj.optString("timezone"))
+                }
+                result.pushMap(map)
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("DRAIN_FAILED", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun scheduleBackgroundSync(promise: Promise) {
+        OfflineSyncJobService.schedule(reactContext)
         promise.resolve(true)
     }
 
@@ -287,6 +339,7 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun stopAlarmSound(promise: Promise) {
+        AlarmRinger.stop()
         promise.resolve(true)
     }
 

@@ -5,15 +5,21 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.caretrackermobile.MainActivity
 
 object AlarmScheduler {
     fun scheduleAlarm(context: Context, alarm: AlarmData): Boolean {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
-        val intent = Intent("com.caretrackermobile.ALARM_TRIGGER").apply {
-            setPackage(context.packageName)
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = "com.caretrackermobile.ALARM_TRIGGER"
             putExtra("alarmId", alarm.id)
             putExtra("notificationId", alarm.notificationId)
             putExtra("patientId", alarm.patientId)
+            putExtra("patientName", alarm.patientName)
+            putExtra("patientColor", alarm.patientColor)
+            putExtra("title", alarm.title)
+            putExtra("body", alarm.body)
+            putExtra("medicinesJson", alarm.medicinesJson)
         }
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -24,12 +30,17 @@ object AlarmScheduler {
         val triggerAt = maxOf(alarm.timestampMs, System.currentTimeMillis() + 3000L)
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+            if (canExact) {
+                val showIntent = Intent(context, MainActivity::class.java).apply {
+                    this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val showPi = PendingIntent.getActivity(context, alarm.notificationId + 1000, showIntent, flags)
+                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pendingIntent)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
             } else {
-                alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
             }
             AlarmStorage.saveAlarm(context, alarm)
             return true
@@ -40,8 +51,8 @@ object AlarmScheduler {
 
     fun cancelAlarm(context: Context, alarmId: String, notificationId: Int) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent("com.caretrackermobile.ALARM_TRIGGER").apply {
-            setPackage(context.packageName)
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            action = "com.caretrackermobile.ALARM_TRIGGER"
         }
 
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

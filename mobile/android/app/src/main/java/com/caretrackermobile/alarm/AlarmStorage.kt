@@ -8,6 +8,8 @@ import org.json.JSONObject
 object AlarmStorage {
     private const val PREFS_NAME = "caretracker_alarm_storage"
     private const val KEY_ALARMS = "active_alarms"
+    private const val KEY_RINGTONE_URI = "alarm_ringtone_uri"
+    private const val KEY_NATIVE_QUEUE = "native_offline_action_queue"
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -62,5 +64,37 @@ object AlarmStorage {
             array.put(alarm.toJsonObject())
         }
         getPrefs(context).edit().putString(KEY_ALARMS, array.toString()).apply()
+    }
+
+    fun saveRingtoneUri(context: Context, uri: String?) {
+        val editor = getPrefs(context).edit()
+        if (uri.isNullOrBlank()) editor.remove(KEY_RINGTONE_URI) else editor.putString(KEY_RINGTONE_URI, uri)
+        editor.apply()
+    }
+
+    fun getRingtoneUri(context: Context): String? =
+        getPrefs(context).getString(KEY_RINGTONE_URI, null)
+
+    @Synchronized
+    fun enqueueOfflineActions(context: Context, items: List<JSONObject>) {
+        val raw = getPrefs(context).getString(KEY_NATIVE_QUEUE, null)
+        val array = try {
+            if (raw != null) JSONArray(raw) else JSONArray()
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        items.forEach { array.put(it) }
+        getPrefs(context).edit().putString(KEY_NATIVE_QUEUE, array.toString()).apply()
+    }
+
+    @Synchronized
+    fun drainOfflineActions(context: Context): JSONArray {
+        val raw = getPrefs(context).getString(KEY_NATIVE_QUEUE, null) ?: return JSONArray()
+        getPrefs(context).edit().remove(KEY_NATIVE_QUEUE).apply()
+        return try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            JSONArray()
+        }
     }
 }

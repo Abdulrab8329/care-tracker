@@ -141,6 +141,10 @@ export async function ensureDoseChannels(
     };
   }
 
+  if (NativeModules.AlarmBridgeModule?.setAlarmRingtoneUri) {
+    NativeModules.AlarmBridgeModule.setAlarmRingtoneUri(config.uri || null).catch(() => {});
+  }
+
   const notifSound = (await getDefaultNotificationSound()).uri || 'default';
 
   await notifee.createChannel({
@@ -327,6 +331,24 @@ async function createTriggerWithFallback(
       type: TriggerType.TIMESTAMP,
       timestamp,
     });
+  }
+}
+
+export async function cancelAllScheduledDoseTriggers(): Promise<void> {
+  try {
+    const triggers = await notifee.getTriggerNotifications();
+    const ids = triggers
+      .filter(
+        (t) =>
+          t.notification?.data?.type === 'DOSE_ALARM' ||
+          t.notification?.data?.type === 'PRE_REMINDER'
+      )
+      .map((t) => t.notification.id)
+      .filter((id): id is string => Boolean(id));
+
+    await Promise.all(ids.map((id) => notifee.cancelTriggerNotification(id).catch(() => {})));
+  } catch {
+    // Ignore cleanup errors
   }
 }
 

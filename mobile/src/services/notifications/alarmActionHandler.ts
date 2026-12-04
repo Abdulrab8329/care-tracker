@@ -46,6 +46,7 @@ export async function enqueueOfflineAction(item: QueuedDoseAction): Promise<void
     const queue: QueuedDoseAction[] = raw ? JSON.parse(raw) : [];
     queue.push(item);
     await PersistentStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    await NativeAlarmService.scheduleBackgroundSync().catch(() => {});
   } catch (err) {
     console.warn('[NOTIFEE] Failed to queue offline dose action:', err);
   }
@@ -55,10 +56,23 @@ export async function flushDoseActionQueue(): Promise<void> {
   if (isFlushing) return;
   isFlushing = true;
   try {
+    const nativeItems = await NativeAlarmService.drainNativeQueuedActions();
     const raw = await PersistentStorage.getItem(OFFLINE_QUEUE_KEY);
-    if (!raw) return;
+    const existingQueue: QueuedDoseAction[] = raw ? JSON.parse(raw) : [];
 
-    const queue: QueuedDoseAction[] = JSON.parse(raw);
+    const seenIds = new Set(existingQueue.map((q) => q.eventId));
+    const queue: QueuedDoseAction[] = [...existingQueue];
+    for (const ni of nativeItems) {
+      if (ni.eventId && ni.doseId && !seenIds.has(ni.eventId)) {
+        seenIds.add(ni.eventId);
+        queue.push(ni);
+      }
+    }
+
+    if (nativeItems.length > 0) {
+      await PersistentStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    }
+
     if (queue.length === 0) return;
 
     await TokenStorage.restoreTokens();

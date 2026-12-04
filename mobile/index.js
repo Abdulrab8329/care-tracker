@@ -22,7 +22,14 @@ if (Platform.OS === 'android' && NativeModules.AlarmBridgeModule) {
   alarmEmitter.addListener('onRingerModeChanged', () => {
     resyncTriggerChannelsForRingerMode().catch(() => {});
   });
+  alarmEmitter.addListener('onNativeDoseAction', () => {
+    flushDoseActionQueue().catch(() => {});
+  });
 }
+
+AppRegistry.registerHeadlessTask('OfflineDoseSyncTask', () => async () => {
+  await flushDoseActionQueue().catch(() => {});
+});
 
 // Handle Notifee lock-screen Take / Skip / Snooze actions when app is in background or killed
 notifee.onBackgroundEvent(async (event) => {

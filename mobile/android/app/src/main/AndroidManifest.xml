@@ -55,5 +55,20 @@
             <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
         </intent-filter>
       </receiver>
+      <receiver
+        android:name="com.caretrackermobile.alarm.AlarmReceiver"
+        android:enabled="true"
+        android:exported="false" />
+      <receiver
+        android:name="com.caretrackermobile.alarm.AlarmActionReceiver"
+        android:enabled="true"
+        android:exported="false" />
+      <service
+        android:name="com.caretrackermobile.alarm.OfflineSyncHeadlessService"
+        android:exported="false" />
+      <service
+        android:name="com.caretrackermobile.alarm.OfflineSyncJobService"
+        android:permission="android.permission.BIND_JOB_SERVICE"
+        android:exported="true" />
     </application>
 </manifest>

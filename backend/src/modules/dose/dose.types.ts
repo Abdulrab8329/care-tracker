@@ -37,6 +37,18 @@ export const adherenceQuerySchema = z.object({
   windowDays: z.coerce.number().int().min(1).max(90).default(7),
 });
 
+export const offlineSyncActionItemSchema = z.object({
+  eventId: z.string().min(1).max(128),
+  doseId: z.string().uuid(),
+  action: z.enum(['TAKEN', 'SKIPPED', 'SNOOZED']),
+  actionAt: z.string().datetime(),
+  timezone: z.string().max(100).optional(),
+});
+
+export const syncOfflineActionsSchema = z.object({
+  actions: z.array(offlineSyncActionItemSchema).min(1).max(100),
+});
+
 export type TakeDoseInput = z.infer<typeof takeDoseSchema>;
 export type SkipDoseInput = z.infer<typeof skipDoseSchema>;
 export type SnoozeDoseInput = z.infer<typeof snoozeDoseSchema>;
@@ -44,6 +56,7 @@ export type BulkConfirmDosesInput = z.infer<typeof bulkConfirmDosesSchema>;
 export type TodayDosesQuery = z.infer<typeof todayDosesQuerySchema>;
 export type HistoryDosesQuery = z.infer<typeof historyDosesQuerySchema>;
 export type AdherenceQuery = z.infer<typeof adherenceQuerySchema>;
+export type SyncOfflineActionsInput = z.infer<typeof syncOfflineActionsSchema>;
 
 export interface DoseEventItem {
   id: string;

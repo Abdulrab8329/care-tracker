@@ -3,6 +3,7 @@ import notifee, {
   AndroidCategory,
   AndroidImportance,
   AndroidStyle,
+  AndroidVisibility,
   TimestampTrigger,
   TriggerType,
 } from '@notifee/react-native';
@@ -114,6 +115,7 @@ export async function ensureDoseChannels(
     id: PRE_REMINDER_CHANNEL_ID,
     name: 'Upcoming Dose Pre-Reminders',
     importance: AndroidImportance.HIGH,
+    visibility: AndroidVisibility.PUBLIC,
     sound: notifSound,
     vibration: true,
   });
@@ -122,6 +124,7 @@ export async function ensureDoseChannels(
     id: channelId,
     name: channelName,
     importance: AndroidImportance.HIGH,
+    visibility: AndroidVisibility.PUBLIC,
     sound,
     vibration: true,
     bypassDnd: true,
@@ -261,19 +264,20 @@ export async function schedulePatientDoseAlarms(
         android: {
           channelId,
           importance: AndroidImportance.HIGH,
+          visibility: AndroidVisibility.PUBLIC,
           category: AndroidCategory.ALARM,
           sound,
+          loopSound: true,
+          vibrationPattern: [300, 500, 300, 500],
+          ongoing: true,
+          autoCancel: false,
           color: input.patientColor,
           fullScreenAction: { id: 'default' },
           pressAction: { id: 'default' },
-          ...(input.imageUrl
-            ? {
-                style: {
-                  type: AndroidStyle.BIGPICTURE,
-                  picture: input.imageUrl,
-                },
-              }
-            : {}),
+          style: {
+            type: AndroidStyle.BIGTEXT,
+            text: input.body,
+          },
           actions: [
             { title: '✓ Take', pressAction: { id: 'TAKE_DOSE' } },
             { title: '✕ Skip', pressAction: { id: 'SKIP_DOSE' } },
@@ -316,19 +320,20 @@ export async function triggerInstantNotifeeAlarm(params?: {
     android: {
       channelId,
       importance: AndroidImportance.HIGH,
+      visibility: AndroidVisibility.PUBLIC,
       category: AndroidCategory.ALARM,
       sound,
+      loopSound: true,
+      vibrationPattern: [300, 500, 300, 500],
+      ongoing: true,
+      autoCancel: false,
       color: params?.patientColor || '#2563EB',
       fullScreenAction: { id: 'default' },
       pressAction: { id: 'default' },
-      ...(params?.imageUrl
-        ? {
-            style: {
-              type: AndroidStyle.BIGPICTURE,
-              picture: params.imageUrl,
-            },
-          }
-        : {}),
+      style: {
+        type: AndroidStyle.BIGTEXT,
+        text: params?.body || 'Time to take your scheduled medicines',
+      },
       actions: [
         { title: '✓ Take', pressAction: { id: 'TAKE_DOSE' } },
         { title: '✕ Skip', pressAction: { id: 'SKIP_DOSE' } },

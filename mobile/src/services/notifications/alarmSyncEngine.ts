@@ -12,11 +12,15 @@ import {
   schedulePatientDoseAlarms,
 } from './notifeeAlarmService';
 import { groupDosesByTime } from '../../utils/doseGrouping';
+import { PersistentStorage } from '../storage/persistentStorage';
+
+const OFFLINE_ALARMS_KEY = 'offline_scheduled_alarms_v1';
 
 export interface AlarmSyncResult {
   totalScheduled: number;
   patientsSynced: string[];
   alarms: AlarmItem[];
+  exactAlarmMissing?: boolean;
 }
 
 export const AlarmSyncEngine = {
@@ -29,7 +33,20 @@ export const AlarmSyncEngine = {
     todayDoses: DoseEvent[],
     currentUserId?: string | null
   ): Promise<AlarmSyncResult> {
+    if (patients.length === 0 || todayDoses.length === 0) {
+      const cachedRaw = await PersistentStorage.getItem(OFFLINE_ALARMS_KEY).catch(() => null);
+      const cached: AlarmItem[] = cachedRaw ? JSON.parse(cachedRaw) : [];
+      return {
+        totalScheduled: cached.length,
+        patientsSynced: [],
+        alarms: cached,
+      };
+    }
+
     await clearLegacyKotlinAlarmsOnce(() => NativeAlarmService.clearAllAlarms());
+    const exactAlarmGranted = NativeAlarmService.isNativeModuleAvailable()
+      ? await NativeAlarmService.checkExactAlarmPermission().catch(() => true)
+      : true;
 
     const isPatientAlarmEnabled = (p: Patient) => {
       if (p.alarmsEnabledOnThisDevice === true) return true;
@@ -139,10 +156,13 @@ export const AlarmSyncEngine = {
       }
     }
 
+    await PersistentStorage.setItem(OFFLINE_ALARMS_KEY, JSON.stringify(scheduledAlarms)).catch(() => {});
+
     return {
       totalScheduled: scheduledAlarms.length,
       patientsSynced: eligiblePatients.map((p) => p.name),
       alarms: scheduledAlarms,
+      exactAlarmMissing: !exactAlarmGranted,
     };
   },
 };

@@ -1,4 +1,4 @@
-import { DoseStatus, ScheduleStatus } from '@prisma/client';
+import { CaretakerStatus, DoseStatus, ScheduleStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { AppError } from '../auth/auth.service';
 import { sendCaretakerAlert } from '../notification/push.service';
@@ -11,6 +11,7 @@ import {
   HistoryDosesQuery,
   SkipDoseInput,
   SnoozeDoseInput,
+  SyncOfflineActionsInput,
   TakeDoseInput,
 } from './dose.types';
 
@@ -584,6 +585,179 @@ export class DoseService {
       overallAdherencePercentage,
       medicineBreakdown,
     };
+  }
+
+  async syncOfflineActions(
+    userId: string,
+    input: SyncOfflineActionsInput
+  ): Promise<{ processedEventIds: string[] }> {
+    const sorted = [...input.actions].sort(
+      (a, b) => new Date(a.actionAt).getTime() - new Date(b.actionAt).getTime()
+    );
+
+    const eventIds = sorted.map((a) => a.eventId);
+    const doseIds = Array.from(new Set(sorted.map((a) => a.doseId)));
+
+    const [existingLogs, doses, callerName] = await Promise.all([
+      prisma.auditLog.findMany({
+        where: { action: 'OFFLINE_SYNC_ACTION', entityId: { in: eventIds } },
+        select: { entityId: true },
+      }),
+      prisma.doseEvent.findMany({
+        where: { id: { in: doseIds } },
+        include: { patient: { select: { id: true, name: true, timezone: true } } },
+      }),
+      this.getCallerSnapshotName(userId),
+    ]);
+
+    const alreadyProcessed = new Set(existingLogs.map((l) => l.entityId));
+    const doseMap = new Map(doses.map((d) => [d.id, d]));
+    const patientIds = Array.from(new Set(doses.map((d) => d.patientId)));
+
+    const activeMemberships = await prisma.patientCaretaker.findMany({
+      where: { userId, patientId: { in: patientIds }, status: CaretakerStatus.ACTIVE },
+      select: { patientId: true },
+    });
+    const allowedPatients = new Set(activeMemberships.map((m) => m.patientId));
+
+    const processedEventIds: string[] = [];
+    const perPatientSummary = new Map<
+      string,
+      {
+        patientName: string;
+        timezone: string;
+        items: Array<{ action: 'TAKEN' | 'SKIPPED' | 'SNOOZED'; medicineName: string; actionAt: Date; timezone?: string }>;
+      }
+    >();
+
+    for (const item of sorted) {
+      if (alreadyProcessed.has(item.eventId)) {
+        processedEventIds.push(item.eventId);
+        continue;
+      }
+
+      const dose = doseMap.get(item.doseId);
+      if (!dose || !allowedPatients.has(dose.patientId)) {
+        continue;
+      }
+
+      const actionDate = new Date(item.actionAt);
+      if (Number.isNaN(actionDate.getTime())) continue;
+
+      await prisma.$transaction(async (tx) => {
+        if (item.action === 'TAKEN' && dose.status !== DoseStatus.CANCELLED) {
+          const isLate = actionDate.getTime() - new Date(dose.scheduledAt).getTime() > 60 * 60 * 1000;
+          await tx.doseEvent.update({
+            where: { id: dose.id },
+            data: {
+              status: DoseStatus.TAKEN,
+              actedAt: actionDate,
+              isLate,
+              markedByUserId: userId,
+              markedByNameSnapshot: callerName,
+              snoozedUntil: null,
+            },
+          });
+          dose.status = DoseStatus.TAKEN;
+        } else if (item.action === 'SKIPPED' && dose.status !== DoseStatus.CANCELLED) {
+          await tx.doseEvent.update({
+            where: { id: dose.id },
+            data: {
+              status: DoseStatus.SKIPPED,
+              actedAt: actionDate,
+              markedByUserId: userId,
+              markedByNameSnapshot: callerName,
+              snoozedUntil: null,
+            },
+          });
+          dose.status = DoseStatus.SKIPPED;
+        } else if (
+          item.action === 'SNOOZED' &&
+          (dose.status === DoseStatus.UPCOMING || dose.status === DoseStatus.DUE)
+        ) {
+          await tx.doseEvent.update({
+            where: { id: dose.id },
+            data: { snoozedUntil: new Date(actionDate.getTime() + 10 * 60 * 1000) },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            userId,
+            patientId: dose.patientId,
+            action: 'OFFLINE_SYNC_ACTION',
+            entityType: 'DOSE_EVENT',
+            entityId: item.eventId,
+            metadata: { doseId: item.doseId, doseAction: item.action, actionAt: item.actionAt },
+          },
+        });
+      });
+
+      alreadyProcessed.add(item.eventId);
+      processedEventIds.push(item.eventId);
+
+      if (!perPatientSummary.has(dose.patientId)) {
+        perPatientSummary.set(dose.patientId, {
+          patientName: dose.patient.name,
+          timezone: item.timezone || dose.patient.timezone || 'Asia/Kolkata',
+          items: [],
+        });
+      }
+      perPatientSummary.get(dose.patientId)!.items.push({
+        action: item.action,
+        medicineName: dose.medicineNameSnapshot,
+        actionAt: actionDate,
+        timezone: item.timezone,
+      });
+    }
+
+    for (const [patientId, group] of perPatientSummary.entries()) {
+      const items = group.items;
+      if (items.length === 1) {
+        const single = items[0];
+        let timeStr = '';
+        try {
+          timeStr = new Intl.DateTimeFormat('en-US', {
+            timeZone: single.timezone || group.timezone,
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true,
+          }).format(single.actionAt);
+        } catch {
+          timeStr = single.actionAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        }
+
+        const verb =
+          single.action === 'TAKEN'
+            ? `took ${single.medicineName} at ${timeStr}`
+            : single.action === 'SKIPPED'
+            ? `skipped ${single.medicineName} at ${timeStr}`
+            : `snoozed ${single.medicineName} for 10 mins at ${timeStr}`;
+
+        await sendCaretakerAlert({
+          patientId,
+          title: `MedTracker — ${group.patientName}`,
+          body: `${group.patientName} ${verb}`,
+          data: { type: 'OFFLINE_DOSE_SYNC', patientId },
+        }).catch(() => {});
+      } else if (items.length >= 2) {
+        const counts = { TAKEN: 0, SKIPPED: 0, SNOOZED: 0 };
+        items.forEach((i) => counts[i.action]++);
+        const parts: string[] = [];
+        if (counts.TAKEN > 0) parts.push(`${counts.TAKEN} Taken`);
+        if (counts.SKIPPED > 0) parts.push(`${counts.SKIPPED} Skipped`);
+        if (counts.SNOOZED > 0) parts.push(`${counts.SNOOZED} Snoozed`);
+
+        await sendCaretakerAlert({
+          patientId,
+          title: `MedTracker — ${group.patientName}`,
+          body: `${group.patientName} synced ${items.length} medicine updates (${parts.join(', ')})`,
+          data: { type: 'OFFLINE_DOSE_SYNC', patientId },
+        }).catch(() => {});
+      }
+    }
+
+    return { processedEventIds };
   }
 }
 

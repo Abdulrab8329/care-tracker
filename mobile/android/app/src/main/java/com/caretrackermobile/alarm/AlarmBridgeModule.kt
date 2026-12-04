@@ -4,6 +4,8 @@ import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -48,6 +50,28 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
 
     init {
         staticReactContext = reactContext
+        registerNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = reactContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                private var wasLost = false
+
+                override fun onAvailable(network: Network) {
+                    if (wasLost) {
+                        wasLost = false
+                        emitEvent("onNetworkReconnected", emptyMap())
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    wasLost = true
+                }
+            })
+        } catch (_: Exception) {
+        }
     }
 
     override fun getName(): String = NAME

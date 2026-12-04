@@ -1,5 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Alert } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  StatusBar,
+  Alert,
+  AppState,
+  NativeEventEmitter,
+  NativeModules,
+  Platform,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UserPlus, X } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
@@ -24,10 +35,11 @@ import {
   syncFcmToken,
 } from '../services/notifications/fcmService';
 import {
-  flushOfflineDoseActions,
+  flushDoseActionQueue,
   handleNotifeeActionEvent,
 } from '../services/notifications/alarmActionHandler';
 import { AlarmSyncEngine } from '../services/notifications/alarmSyncEngine';
+import { NativeAlarmService } from '../services/notifications/nativeAlarmService';
 import { InvitationService, PendingInviteForMe } from '../services/api/invitationService';
 import { PersistentStorage } from '../services/storage/persistentStorage';
 import {
@@ -48,6 +60,7 @@ export function RootNavigator() {
   const [pendingInvites, setPendingInvites] = useState<PendingInviteForMe[]>([]);
   const [isConnectingInvite, setIsConnectingInvite] = useState(false);
   const [showAlarmSetupModal, setShowAlarmSetupModal] = useState(false);
+  const promptedExactAlarmRef = useRef(false);
 
   const patients = usePatientStore((s) => s.patients);
   const todayDoses = usePatientStore((s) => s.todayDoses);
@@ -56,9 +69,21 @@ export function RootNavigator() {
   // Auto-schedule T-5 min pre-reminders & exact Notifee alarms whenever patients or doses change
   useEffect(() => {
     if ((isAuthenticated || currentStep === 'authenticated') && patients.length > 0 && todayDoses.length > 0) {
-      AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, authUserId).catch((err) =>
-        console.warn('[ALARM SYNC] Auto-sync failed:', err)
-      );
+      AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses, authUserId)
+        .then((res) => {
+          if (res.exactAlarmMissing && !promptedExactAlarmRef.current) {
+            promptedExactAlarmRef.current = true;
+            Alert.alert(
+              'Enable Exact Medicine Alarms',
+              'To ring on time when your phone is locked or offline, allow "Alarms & reminders" for MedTracker.',
+              [
+                { text: 'Later', style: 'cancel' },
+                { text: 'Open Settings', onPress: () => NativeAlarmService.requestExactAlarmPermission() },
+              ]
+            );
+          }
+        })
+        .catch((err) => console.warn('[ALARM SYNC] Auto-sync failed:', err));
     }
   }, [isAuthenticated, currentStep, patients, todayDoses, authUserId]);
 
@@ -73,17 +98,31 @@ export function RootNavigator() {
       InvitationService.getPendingForMe()
         .then(setPendingInvites)
         .catch(() => {});
-      flushOfflineDoseActions().catch(() => {});
+      flushDoseActionQueue().catch(() => {});
       syncFcmToken().catch(() => {});
       const unsubscribeRefresh = subscribeFcmTokenRefresh();
       const unsubscribeForeground = registerFcmForegroundListener();
       const unsubscribeNotifee = notifee.onForegroundEvent((event) => {
         handleNotifeeActionEvent(event).catch(() => {});
       });
+      const appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          flushDoseActionQueue().catch(() => {});
+        }
+      });
+      const netEmitter =
+        Platform.OS === 'android' && NativeModules.AlarmBridgeModule
+          ? new NativeEventEmitter(NativeModules.AlarmBridgeModule)
+          : null;
+      const netSub = netEmitter?.addListener('onNetworkReconnected', () => {
+        flushDoseActionQueue().catch(() => {});
+      });
       return () => {
         unsubscribeRefresh();
         unsubscribeForeground();
         unsubscribeNotifee();
+        appStateSub.remove();
+        netSub?.remove();
       };
     }
     return undefined;

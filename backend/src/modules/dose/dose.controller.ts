@@ -6,6 +6,7 @@ import {
   historyDosesQuerySchema,
   skipDoseSchema,
   snoozeDoseSchema,
+  syncOfflineActionsSchema,
   takeDoseSchema,
   todayDosesQuerySchema,
 } from './dose.types';
@@ -86,6 +87,16 @@ export class DoseController {
     const patientId = getParam(req.params.patientId || req.params.id);
     const query = adherenceQuerySchema.parse(req.query);
     const result = await doseService.getAdherenceStats(patientId, query.windowDays);
+
+    res.status(200).json({
+      data: result,
+      correlationId: req.correlationId,
+    });
+  }
+
+  async syncOfflineActions(req: Request, res: Response): Promise<void> {
+    const input = syncOfflineActionsSchema.parse(req.body);
+    const result = await doseService.syncOfflineActions(req.user!.userId, input);
 
     res.status(200).json({
       data: result,

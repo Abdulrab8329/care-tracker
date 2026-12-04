@@ -42,6 +42,14 @@ function mapBackendDoseToFrontend(d: any): DoseEvent {
   };
 }
 
+export interface OfflineDoseActionPayload {
+  eventId: string;
+  doseId: string;
+  action: 'TAKEN' | 'SKIPPED' | 'SNOOZED';
+  actionAt: string;
+  timezone?: string;
+}
+
 export interface MedicineAdherenceItem {
   medicineId: string;
   medicineName: string;
@@ -144,5 +152,10 @@ export const DoseService = {
       note,
     });
     return response.data?.data;
+  },
+
+  async syncOfflineActions(actions: OfflineDoseActionPayload[]): Promise<string[]> {
+    const response = await apiClient.post('/doses/sync-offline-actions', { actions });
+    return response.data?.data?.processedEventIds || [];
   },
 };

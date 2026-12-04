@@ -7,6 +7,13 @@ import { PatientService } from '../services/api/patientService';
 import { MedicineService } from '../services/api/medicineService';
 import { DoseService } from '../services/api/doseService';
 import { PersistentStorage } from '../services/storage/persistentStorage';
+import {
+  createOfflineActionEvent,
+  enqueueOfflineAction,
+} from '../services/notifications/alarmActionHandler';
+
+const CACHE_PATIENTS_KEY = 'offline_cached_patients_v1';
+const CACHE_DOSES_KEY = 'offline_cached_today_doses_v1';
 
 interface PatientState {
   patients: Patient[];
@@ -23,6 +30,8 @@ interface PatientState {
   toggleDeviceAlarm: (patientId: string) => void;
   markDoseStatus: (doseId: string, status: DoseStatus) => void;
   markGroupDosesStatus: (doseIds: string[], status: DoseStatus) => void;
+  applyLocalDoseStatus: (doseIds: string[], status: DoseStatus) => void;
+  applyLocalSnooze: (doseIds: string[], minutes: number) => void;
   snoozeDose: (doseId: string, minutes: number) => void;
   snoozeGroupDoses: (doseIds: string[], minutes: number) => void;
   addPatient: (patient: Patient) => void;
@@ -81,48 +90,37 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
   },
 
   markDoseStatus: (doseId: string, status: DoseStatus) => {
-    const now = new Date();
-
     if (status === 'taken') {
-      DoseService.takeDose(doseId).catch((e) =>
-        console.warn('[DOSE API] takeDose fallback:', e)
+      DoseService.takeDose(doseId).catch(() =>
+        enqueueOfflineAction(createOfflineActionEvent(doseId, 'TAKEN'))
       );
     } else if (status === 'skipped') {
-      DoseService.skipDose(doseId).catch((e) =>
-        console.warn('[DOSE API] skipDose fallback:', e)
+      DoseService.skipDose(doseId).catch(() =>
+        enqueueOfflineAction(createOfflineActionEvent(doseId, 'SKIPPED'))
       );
     }
 
-    set((state) => ({
-      todayDoses: state.todayDoses.map((d) => {
-        if (d.id !== doseId) return d;
-        const diffMs = now.getTime() - new Date(d.scheduledAt).getTime();
-        const isLate = status === 'taken' && diffMs > 30 * 60 * 1000; // 30-min clinical grace period
-        return {
-          ...d,
-          status,
-          isLate: isLate || d.isLate,
-          actedAt: now.toISOString(),
-          markedByNameSnapshot: 'You',
-        };
-      }),
-    }));
+    get().applyLocalDoseStatus([doseId], status);
   },
 
   markGroupDosesStatus: (doseIds: string[], status: DoseStatus) => {
-    const now = new Date();
-
     if (status === 'taken' || status === 'skipped') {
       const patientId = get().selectedPatientId;
-      DoseService.bulkConfirmDoses(
-        patientId,
-        doseIds,
-        status.toUpperCase() as 'TAKEN' | 'SKIPPED'
-      ).catch((e) => console.warn('[DOSE API] bulkConfirm fallback:', e));
+      const action = status === 'taken' ? 'TAKEN' : 'SKIPPED';
+      DoseService.bulkConfirmDoses(patientId, doseIds, action).catch(() => {
+        doseIds.forEach((doseId) =>
+          enqueueOfflineAction(createOfflineActionEvent(doseId, action))
+        );
+      });
     }
 
-    set((state) => ({
-      todayDoses: state.todayDoses.map((d) => {
+    get().applyLocalDoseStatus(doseIds, status);
+  },
+
+  applyLocalDoseStatus: (doseIds: string[], status: DoseStatus) => {
+    const now = new Date();
+    set((state) => {
+      const updatedDoses = state.todayDoses.map((d) => {
         if (!doseIds.includes(d.id)) return d;
         const diffMs = now.getTime() - new Date(d.scheduledAt).getTime();
         const isLate = status === 'taken' && diffMs > 30 * 60 * 1000;
@@ -133,48 +131,41 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
           actedAt: now.toISOString(),
           markedByNameSnapshot: 'You',
         };
-      }),
-    }));
+      });
+      PersistentStorage.setItem(CACHE_DOSES_KEY, JSON.stringify(updatedDoses)).catch(() => {});
+      return { todayDoses: updatedDoses };
+    });
+  },
+
+  applyLocalSnooze: (doseIds: string[], minutes: number) => {
+    const snoozedTime = new Date(Date.now() + minutes * 60 * 1000);
+    set((state) => {
+      const updatedDoses = state.todayDoses.map((d) =>
+        doseIds.includes(d.id)
+          ? { ...d, status: 'upcoming' as DoseStatus, snoozedUntil: snoozedTime.toISOString() }
+          : d
+      );
+      PersistentStorage.setItem(CACHE_DOSES_KEY, JSON.stringify(updatedDoses)).catch(() => {});
+      return { todayDoses: updatedDoses };
+    });
   },
 
   snoozeDose: (doseId: string, minutes: number) => {
-    DoseService.snoozeDose(doseId, minutes).catch((e) =>
-      console.warn('[DOSE API] snoozeDose fallback:', e)
+    DoseService.snoozeDose(doseId, minutes).catch(() =>
+      enqueueOfflineAction(createOfflineActionEvent(doseId, 'SNOOZED'))
     );
 
-    const snoozedTime = new Date(Date.now() + minutes * 60 * 1000);
-    set((state) => ({
-      todayDoses: state.todayDoses.map((d) =>
-        d.id === doseId
-          ? {
-              ...d,
-              status: 'upcoming' as DoseStatus,
-              snoozedUntil: snoozedTime.toISOString(),
-            }
-          : d
-      ),
-    }));
+    get().applyLocalSnooze([doseId], minutes);
   },
 
   snoozeGroupDoses: (doseIds: string[], minutes: number) => {
     doseIds.forEach((id) => {
-      DoseService.snoozeDose(id, minutes).catch((e) =>
-        console.warn('[DOSE API] snoozeGroup fallback:', e)
+      DoseService.snoozeDose(id, minutes).catch(() =>
+        enqueueOfflineAction(createOfflineActionEvent(id, 'SNOOZED'))
       );
     });
 
-    const snoozedTime = new Date(Date.now() + minutes * 60 * 1000);
-    set((state) => ({
-      todayDoses: state.todayDoses.map((d) =>
-        doseIds.includes(d.id)
-          ? {
-              ...d,
-              status: 'upcoming' as DoseStatus,
-              snoozedUntil: snoozedTime.toISOString(),
-            }
-          : d
-      ),
-    }));
+    get().applyLocalSnooze(doseIds, minutes);
   },
 
   addPatient: (newPatient: Patient) => {
@@ -375,6 +366,7 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
   fetchLivePatients: async () => {
     try {
       const livePatients = await PatientService.getPatients();
+      PersistentStorage.setItem(CACHE_PATIENTS_KEY, JSON.stringify(livePatients || [])).catch(() => {});
       set((state) => {
         const nextSelected =
           livePatients.find((p) => p.id === state.selectedPatientId)?.id ||
@@ -394,6 +386,7 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
     if (!targetId) return;
     try {
       const liveDoses = await DoseService.getTodayDoses(targetId);
+      PersistentStorage.setItem(CACHE_DOSES_KEY, JSON.stringify(liveDoses || [])).catch(() => {});
       set({ todayDoses: liveDoses || [] });
     } catch (e: any) {
       console.warn('[DOSE API] fetchLiveTodayDoses fallback:', e?.message || e);
@@ -435,7 +428,25 @@ export const usePatientStore = createStore<PatientState>((set, get) => ({
   bootstrapData: async () => {
     set({ isLoading: true, error: null });
     try {
+      if (get().patients.length === 0) {
+        const [cachedPatientsRaw, cachedDosesRaw] = await Promise.all([
+          PersistentStorage.getItem(CACHE_PATIENTS_KEY).catch(() => null),
+          PersistentStorage.getItem(CACHE_DOSES_KEY).catch(() => null),
+        ]);
+        const cachedPatients: Patient[] = cachedPatientsRaw ? JSON.parse(cachedPatientsRaw) : [];
+        const cachedDoses: DoseEvent[] = cachedDosesRaw ? JSON.parse(cachedDosesRaw) : [];
+        if (cachedPatients.length > 0) {
+          set({
+            patients: cachedPatients,
+            selectedPatientId: get().selectedPatientId || cachedPatients[0].id,
+            todayDoses: cachedDoses,
+            isBootstrapped: true,
+          });
+        }
+      }
+
       const livePatients = await PatientService.getPatients();
+      PersistentStorage.setItem(CACHE_PATIENTS_KEY, JSON.stringify(livePatients || [])).catch(() => {});
       const currentSelected = get().selectedPatientId;
       const targetPatientId =
         livePatients.find((p) => p.id === currentSelected)?.id ||

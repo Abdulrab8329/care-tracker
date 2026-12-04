@@ -7,9 +7,35 @@ import android.content.Intent
 import android.os.Build
 
 object AlarmScheduler {
-    fun scheduleAlarm(_context: Context, _alarm: AlarmData): Boolean {
-        // Disabled: @notifee/react-native is the single alarm scheduler.
-        return true
+    fun scheduleAlarm(context: Context, alarm: AlarmData): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val intent = Intent("com.caretrackermobile.ALARM_TRIGGER").apply {
+            setPackage(context.packageName)
+            putExtra("alarmId", alarm.id)
+            putExtra("notificationId", alarm.notificationId)
+            putExtra("patientId", alarm.patientId)
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getBroadcast(context, alarm.notificationId, intent, flags)
+        val triggerAt = maxOf(alarm.timestampMs, System.currentTimeMillis() + 3000L)
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            } else {
+                alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            }
+            AlarmStorage.saveAlarm(context, alarm)
+            return true
+        } catch (_: SecurityException) {
+            return false
+        }
     }
 
     fun cancelAlarm(context: Context, alarmId: String, notificationId: Int) {

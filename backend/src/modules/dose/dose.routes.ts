@@ -86,6 +86,11 @@ export const directDosesRouter = Router();
 directDosesRouter.use(authenticateToken);
 
 directDosesRouter.post(
+  '/sync-offline-actions',
+  asyncHandler((req, res) => doseController.syncOfflineActions(req, res))
+);
+
+directDosesRouter.post(
   '/:id/take',
   requireDoseAccess,
   asyncHandler((req, res) => doseController.take(req, res))

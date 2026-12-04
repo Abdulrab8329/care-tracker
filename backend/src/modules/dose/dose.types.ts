@@ -29,7 +29,7 @@ export const historyDosesQuerySchema = z.object({
   endDate: z.string().regex(CALENDAR_DATE_REGEX).optional(),
   medicineId: z.string().uuid().optional(),
   status: z.nativeEnum(DoseStatus).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
 

@@ -47,7 +47,12 @@ function formatActedTime(iso?: string): string | null {
 export function HistoryScreen() {
   const selectedPatientId = usePatientStore((s) => s.selectedPatientId);
   const patients = usePatientStore((s) => s.patients);
+  const todayDoses = usePatientStore((s) => s.todayDoses);
   const currentPatient = patients.find((p) => p.id === selectedPatientId) || patients[0];
+  const dosesSyncSignature = useMemo(
+    () => todayDoses.map((d) => `${d.id}:${d.status}:${d.actedAt || ''}`).join('|'),
+    [todayDoses]
+  );
 
   const [windowDays, setWindowDays] = useState<7 | 30>(7);
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => toLocalYmd(new Date()));
@@ -79,26 +84,30 @@ export function HistoryScreen() {
     if (!currentPatient?.id) return;
     const startDate = days[0]?.ymd;
     const endDate = days[days.length - 1]?.ymd;
-    try {
-      const [histRes, statsRes] = await Promise.all([
-        DoseService.getDoseHistory(currentPatient.id, {
-          startDate,
-          endDate,
-          limit: 200,
-        }),
-        DoseService.getAdherenceStats(currentPatient.id, windowDays),
-      ]);
-      setHistoryDoses(histRes.doses);
-      setAdherence(statsRes);
-    } catch (err) {
-      console.warn('[HISTORY] Failed to load dose history:', err);
+    const [histResult, statsResult] = await Promise.allSettled([
+      DoseService.getDoseHistory(currentPatient.id, {
+        startDate,
+        endDate,
+        limit: 200,
+      }),
+      DoseService.getAdherenceStats(currentPatient.id, windowDays),
+    ]);
+    if (histResult.status === 'fulfilled') {
+      setHistoryDoses(histResult.value.doses);
+    } else {
+      console.warn('[HISTORY] Failed to load dose history:', histResult.reason);
+    }
+    if (statsResult.status === 'fulfilled') {
+      setAdherence(statsResult.value);
+    } else {
+      console.warn('[HISTORY] Failed to load adherence stats:', statsResult.reason);
     }
   }, [currentPatient?.id, days, windowDays]);
 
   useEffect(() => {
     setLoading(true);
     loadHistory().finally(() => setLoading(false));
-  }, [loadHistory]);
+  }, [loadHistory, dosesSyncSignature]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

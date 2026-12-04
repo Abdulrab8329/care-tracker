@@ -301,7 +301,7 @@ export class DoseService {
       let updatedCount = 0;
 
       for (const d of doses) {
-        if (d.status === DoseStatus.UPCOMING || d.status === DoseStatus.DUE) {
+        if (d.status !== DoseStatus.CANCELLED) {
           const isLate =
             input.action === 'TAKEN'
               ? now.getTime() - new Date(d.scheduledAt).getTime() > 60 * 60 * 1000
@@ -395,25 +395,7 @@ export class DoseService {
       orderBy: { scheduledAt: 'asc' },
     });
 
-    // Deduplicate doses: If duplicate occurrences exist for the same medicine at the exact same time
-    // (e.g. from an archived schedule version that was updated), retain the single canonical dose.
-    // Preference: TAKEN > SKIPPED > active schedule UPCOMING > UPCOMING
-    const deduplicatedMap = new Map<string, typeof rawDoses[0]>();
-    for (const d of rawDoses) {
-      const key = `${d.medicineId}_${d.scheduledAt.toISOString()}`;
-      const existing = deduplicatedMap.get(key);
-      if (!existing) {
-        deduplicatedMap.set(key, d);
-      } else {
-        if (d.status === DoseStatus.TAKEN && existing.status !== DoseStatus.TAKEN) {
-          deduplicatedMap.set(key, d);
-        } else if (existing.status !== DoseStatus.TAKEN && d.schedule?.status === ScheduleStatus.ACTIVE) {
-          deduplicatedMap.set(key, d);
-        }
-      }
-    }
-
-    const doses = Array.from(deduplicatedMap.values()).sort(
+    const doses = this.deduplicateDoses(rawDoses).sort(
       (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()
     );
 
@@ -464,20 +446,22 @@ export class DoseService {
       }
     }
 
-    const [total, doses] = await Promise.all([
-      prisma.doseEvent.count({ where }),
-      prisma.doseEvent.findMany({
-        where,
-        include: {
-          medicine: {
-            select: { imageUrl: true },
-          },
+    const rawDoses = await prisma.doseEvent.findMany({
+      where,
+      include: {
+        medicine: {
+          select: { imageUrl: true },
         },
-        orderBy: { scheduledAt: 'desc' },
-        skip: query.offset,
-        take: query.limit,
-      }),
-    ]);
+        schedule: {
+          select: { status: true },
+        },
+      },
+      orderBy: { scheduledAt: 'desc' },
+    });
+
+    const deduped = this.deduplicateDoses(rawDoses);
+    const total = deduped.length;
+    const doses = deduped.slice(query.offset, query.offset + query.limit);
 
     return {
       total,
@@ -485,6 +469,39 @@ export class DoseService {
       offset: query.offset,
       items: doses.map((d) => this.formatDoseItem(d, patient.timezone)),
     };
+  }
+
+  private deduplicateDoses<
+    T extends {
+      medicineId: string;
+      scheduledAt: Date;
+      status: DoseStatus;
+      schedule?: { status: ScheduleStatus } | null;
+    }
+  >(rawDoses: T[]): T[] {
+    const map = new Map<string, T>();
+    for (const d of rawDoses) {
+      const key = `${d.medicineId}_${d.scheduledAt.toISOString()}`;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, d);
+      } else if (d.status === DoseStatus.TAKEN && existing.status !== DoseStatus.TAKEN) {
+        map.set(key, d);
+      } else if (
+        d.status === DoseStatus.SKIPPED &&
+        existing.status !== DoseStatus.TAKEN &&
+        existing.status !== DoseStatus.SKIPPED
+      ) {
+        map.set(key, d);
+      } else if (
+        existing.status !== DoseStatus.TAKEN &&
+        existing.status !== DoseStatus.SKIPPED &&
+        d.schedule?.status === ScheduleStatus.ACTIVE
+      ) {
+        map.set(key, d);
+      }
+    }
+    return Array.from(map.values());
   }
 
   /**
@@ -506,7 +523,7 @@ export class DoseService {
     todayEndUtc.setUTCSeconds(59, 999);
     const windowStartUtc = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
 
-    const doses = await prisma.doseEvent.findMany({
+    const rawDoses = await prisma.doseEvent.findMany({
       where: {
         patientId,
         scheduledAt: { gte: windowStartUtc, lte: todayEndUtc },
@@ -520,8 +537,13 @@ export class DoseService {
         medicine: {
           select: { id: true, name: true, strengthText: true },
         },
+        schedule: {
+          select: { status: true },
+        },
       },
     });
+
+    const doses = this.deduplicateDoses(rawDoses);
 
     const totalScheduled = doses.length;
     const takenDoses = doses.filter((d) => d.status === DoseStatus.TAKEN);

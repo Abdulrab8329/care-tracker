@@ -149,6 +149,8 @@ export async function checkGeofenceArrivalAndNotify(
           channelId: PRE_REMINDER_CHANNEL_ID,
           importance: AndroidImportance.HIGH,
           sound: 'default',
+          smallIcon: 'ic_notification',
+          color: '#2563EB',
           pressAction: { id: 'default' },
         },
       });

@@ -109,6 +109,7 @@ export async function displayRemoteNotification(remoteMessage: FcmRemoteMessage)
       channelId: CARETAKER_ALERTS_CHANNEL_ID,
       importance: AndroidImportance.HIGH,
       sound: notifSound,
+      smallIcon: 'ic_notification',
       color: '#2563EB',
       pressAction: { id: 'default' },
     },

@@ -1,9 +1,10 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import notifee, {
   AndroidCategory,
   AndroidImportance,
   AndroidStyle,
   AndroidVisibility,
+  NotificationAndroid,
   TimestampTrigger,
   TriggerType,
 } from '@notifee/react-native';
@@ -24,6 +25,9 @@ export interface AlarmSoundConfig {
 
 export const PRE_REMINDER_CHANNEL_ID = 'dose_pre_reminder_v2';
 export const CARETAKER_ALERTS_CHANNEL_ID = 'caretaker_alerts_v2';
+export const ALARM_NORMAL_CHANNEL_PREFIX = 'medtracker_alarm_normal';
+export const ALARM_VIBRATE_CHANNEL_ID = 'medtracker_alarm_vibrate';
+export const ALARM_SILENT_CHANNEL_ID = 'medtracker_alarm_silent';
 const LEGACY_CLEARED_KEY = 'legacy_kotlin_alarms_cleared_v1';
 const SOUND_PREF_KEY = 'alarm_sound_preference_v2';
 
@@ -95,19 +99,47 @@ export async function resetAlarmRingtoneToDefault(): Promise<AlarmSoundConfig> {
   return next;
 }
 
+export interface DoseChannelsResult {
+  channelId: string;
+  vibrateChannelId: string;
+  silentChannelId: string;
+  sound: string;
+}
+
+export async function getRingerModeSafe(): Promise<'NORMAL' | 'VIBRATE' | 'SILENT'> {
+  if (Platform.OS !== 'android') return 'NORMAL';
+  try {
+    const mod = NativeModules.AlarmBridgeModule;
+    if (!mod?.getDeviceRingerMode) return 'NORMAL';
+    const mode = await mod.getDeviceRingerMode();
+    if (mode === 'SILENT' || mode === 'VIBRATE') return mode;
+    return 'NORMAL';
+  } catch {
+    return 'NORMAL';
+  }
+}
+
 export async function ensureDoseChannels(
   configInput?: AlarmSoundConfig
-): Promise<{ channelId: string; sound: string }> {
+): Promise<DoseChannelsResult> {
   const config = configInput ?? (await getAlarmSoundConfig());
   const version = config.channelVersion || 1;
-  const channelId = `caretracker_alarm_v${version}`;
+  const channelId =
+    version === 1 ? ALARM_NORMAL_CHANNEL_PREFIX : `${ALARM_NORMAL_CHANNEL_PREFIX}_v${version}`;
   const sound = config.uri || 'default';
   const channelName =
     config.mode === 'custom' && config.title
       ? `Medicine Alarms (${config.title})`
       : 'Medicine Alarms';
 
-  if (Platform.OS !== 'android') return { channelId, sound };
+  if (Platform.OS !== 'android') {
+    return {
+      channelId,
+      vibrateChannelId: ALARM_VIBRATE_CHANNEL_ID,
+      silentChannelId: ALARM_SILENT_CHANNEL_ID,
+      sound,
+    };
+  }
 
   const notifSound = (await getDefaultNotificationSound()).uri || 'default';
 
@@ -118,6 +150,7 @@ export async function ensureDoseChannels(
     visibility: AndroidVisibility.PUBLIC,
     sound: notifSound,
     vibration: true,
+    bypassDnd: false,
   });
 
   await notifee.createChannel({
@@ -127,7 +160,25 @@ export async function ensureDoseChannels(
     visibility: AndroidVisibility.PUBLIC,
     sound,
     vibration: true,
-    bypassDnd: true,
+    bypassDnd: false,
+  });
+
+  await notifee.createChannel({
+    id: ALARM_VIBRATE_CHANNEL_ID,
+    name: 'Medicine Alarms (Vibrate Only)',
+    importance: AndroidImportance.HIGH,
+    visibility: AndroidVisibility.PUBLIC,
+    vibration: true,
+    bypassDnd: false,
+  });
+
+  await notifee.createChannel({
+    id: ALARM_SILENT_CHANNEL_ID,
+    name: 'Medicine Alarms (Silent)',
+    importance: AndroidImportance.HIGH,
+    visibility: AndroidVisibility.PUBLIC,
+    vibration: false,
+    bypassDnd: false,
   });
 
   await notifee.createChannel({
@@ -136,9 +187,99 @@ export async function ensureDoseChannels(
     importance: AndroidImportance.HIGH,
     sound: notifSound,
     vibration: true,
+    bypassDnd: false,
   });
 
-  return { channelId, sound };
+  return {
+    channelId,
+    vibrateChannelId: ALARM_VIBRATE_CHANNEL_ID,
+    silentChannelId: ALARM_SILENT_CHANNEL_ID,
+    sound,
+  };
+}
+
+export async function getExpectedChannelIdForMode(
+  channels: DoseChannelsResult,
+  mode?: 'NORMAL' | 'VIBRATE' | 'SILENT'
+): Promise<string> {
+  const activeMode = mode ?? (await getRingerModeSafe());
+  if (activeMode === 'SILENT') return channels.silentChannelId;
+  if (activeMode === 'VIBRATE') return channels.vibrateChannelId;
+  return channels.channelId;
+}
+
+export async function resyncTriggerChannelsForRingerMode(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    const triggers = await notifee.getTriggerNotifications();
+    if (triggers.length === 0) return;
+
+    const config = await getAlarmSoundConfig();
+    const channels = await ensureDoseChannels(config);
+    const mode = await getRingerModeSafe();
+    const targetChannelId = await getExpectedChannelIdForMode(channels, mode);
+
+    for (const item of triggers) {
+      const notif = item.notification;
+      const trigger = item.trigger as TimestampTrigger | undefined;
+      if (!notif?.id || !trigger || trigger.type !== TriggerType.TIMESTAMP) continue;
+      if (notif.data?.type !== 'DOSE_ALARM') continue;
+      if (notif.android?.channelId === targetChannelId) continue;
+
+      const updatedAndroid = await buildRingerAwareAlarmAndroid({
+        channels,
+        body: notif.body || 'Time to take your scheduled medicines',
+        color: notif.android?.color,
+      });
+
+      await createTriggerWithFallback(
+        {
+          ...notif,
+          android: updatedAndroid,
+        },
+        trigger.timestamp
+      );
+    }
+  } catch {
+    // Ignore transient resync errors
+  }
+}
+
+export async function buildRingerAwareAlarmAndroid(opts: {
+  channels: DoseChannelsResult;
+  body: string;
+  color?: string;
+}): Promise<NotificationAndroid> {
+  const mode = await getRingerModeSafe();
+  const channelId =
+    mode === 'SILENT'
+      ? opts.channels.silentChannelId
+      : mode === 'VIBRATE'
+      ? opts.channels.vibrateChannelId
+      : opts.channels.channelId;
+
+  return {
+    channelId,
+    importance: AndroidImportance.HIGH,
+    visibility: AndroidVisibility.PUBLIC,
+    category: AndroidCategory.ALARM,
+    ...(mode === 'NORMAL' ? { sound: opts.channels.sound, loopSound: true } : { loopSound: false }),
+    ...(mode !== 'SILENT' ? { vibrationPattern: [300, 500, 300, 500] } : {}),
+    ongoing: true,
+    autoCancel: false,
+    color: opts.color || '#2563EB',
+    fullScreenAction: { id: 'default' },
+    pressAction: { id: 'default' },
+    style: {
+      type: AndroidStyle.BIGTEXT,
+      text: opts.body,
+    },
+    actions: [
+      { title: '✓ Take', pressAction: { id: 'TAKE_DOSE' } },
+      { title: '✕ Skip', pressAction: { id: 'SKIP_DOSE' } },
+      { title: '⏰ Snooze 10m', pressAction: { id: 'SNOOZE_10M' } },
+    ],
+  };
 }
 
 export async function clearLegacyKotlinAlarmsOnce(
@@ -217,11 +358,12 @@ export async function schedulePatientDoseAlarms(
   input: DoseAlarmScheduleInput
 ): Promise<void> {
   const config = await getAlarmSoundConfig();
-  const { channelId, sound } = await ensureDoseChannels(config);
+  const channels = await ensureDoseChannels(config);
   const now = Date.now();
 
   const preReminderMs = input.timestampMs - 5 * 60 * 1000;
   if (preReminderMs > now) {
+    const mode = await getRingerModeSafe();
     const notifSound = (await getDefaultNotificationSound()).uri || 'default';
     await createTriggerWithFallback(
       {
@@ -234,9 +376,14 @@ export async function schedulePatientDoseAlarms(
           alarmId: input.alarmId,
         },
         android: {
-          channelId: PRE_REMINDER_CHANNEL_ID,
+          channelId:
+            mode === 'SILENT'
+              ? channels.silentChannelId
+              : mode === 'VIBRATE'
+              ? channels.vibrateChannelId
+              : PRE_REMINDER_CHANNEL_ID,
           importance: AndroidImportance.HIGH,
-          sound: notifSound,
+          ...(mode === 'NORMAL' ? { sound: notifSound } : {}),
           color: input.patientColor,
           pressAction: { id: 'default' },
         },
@@ -247,6 +394,11 @@ export async function schedulePatientDoseAlarms(
 
   if (input.timestampMs >= now - 15 * 60 * 1000) {
     const exactTimestamp = Math.max(input.timestampMs, now + 3000);
+    const androidConfig = await buildRingerAwareAlarmAndroid({
+      channels,
+      body: input.body,
+      color: input.patientColor,
+    });
     await createTriggerWithFallback(
       {
         id: input.alarmId,
@@ -259,31 +411,9 @@ export async function schedulePatientDoseAlarms(
           patientName: input.patientName,
           doseIds: JSON.stringify(input.doseIds),
           imageUrl: input.imageUrl || '',
-          soundKey: sound,
+          soundKey: channels.sound,
         },
-        android: {
-          channelId,
-          importance: AndroidImportance.HIGH,
-          visibility: AndroidVisibility.PUBLIC,
-          category: AndroidCategory.ALARM,
-          sound,
-          loopSound: true,
-          vibrationPattern: [300, 500, 300, 500],
-          ongoing: true,
-          autoCancel: false,
-          color: input.patientColor,
-          fullScreenAction: { id: 'default' },
-          pressAction: { id: 'default' },
-          style: {
-            type: AndroidStyle.BIGTEXT,
-            text: input.body,
-          },
-          actions: [
-            { title: '✓ Take', pressAction: { id: 'TAKE_DOSE' } },
-            { title: '✕ Skip', pressAction: { id: 'SKIP_DOSE' } },
-            { title: '⏰ Snooze 10m', pressAction: { id: 'SNOOZE_10M' } },
-          ],
-        },
+        android: androidConfig,
       },
       exactTimestamp
     );
@@ -301,13 +431,19 @@ export async function triggerInstantNotifeeAlarm(params?: {
   doseIds?: string[];
 }): Promise<void> {
   const config = await getAlarmSoundConfig();
-  const { channelId, sound } = await ensureDoseChannels(config);
+  const channels = await ensureDoseChannels(config);
   const id = params?.id || `instant_${Date.now()}`;
+  const body = params?.body || 'Time to take your scheduled medicines';
+  const androidConfig = await buildRingerAwareAlarmAndroid({
+    channels,
+    body,
+    color: params?.patientColor || '#2563EB',
+  });
 
   await notifee.displayNotification({
     id,
     title: params?.title || 'MedTracker — Medicine Reminder',
-    body: params?.body || 'Time to take your scheduled medicines',
+    body,
     data: {
       type: 'DOSE_ALARM',
       alarmId: id,
@@ -315,30 +451,8 @@ export async function triggerInstantNotifeeAlarm(params?: {
       patientName: params?.patientName || 'Patient',
       doseIds: JSON.stringify(params?.doseIds || []),
       imageUrl: params?.imageUrl || '',
-      soundKey: sound,
+      soundKey: channels.sound,
     },
-    android: {
-      channelId,
-      importance: AndroidImportance.HIGH,
-      visibility: AndroidVisibility.PUBLIC,
-      category: AndroidCategory.ALARM,
-      sound,
-      loopSound: true,
-      vibrationPattern: [300, 500, 300, 500],
-      ongoing: true,
-      autoCancel: false,
-      color: params?.patientColor || '#2563EB',
-      fullScreenAction: { id: 'default' },
-      pressAction: { id: 'default' },
-      style: {
-        type: AndroidStyle.BIGTEXT,
-        text: params?.body || 'Time to take your scheduled medicines',
-      },
-      actions: [
-        { title: '✓ Take', pressAction: { id: 'TAKE_DOSE' } },
-        { title: '✕ Skip', pressAction: { id: 'SKIP_DOSE' } },
-        { title: '⏰ Snooze 10m', pressAction: { id: 'SNOOZE_10M' } },
-      ],
-    },
+    android: androidConfig,
   });
 }

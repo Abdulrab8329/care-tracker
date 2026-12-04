@@ -1,9 +1,13 @@
 package com.caretrackermobile.alarm
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.TimePickerDialog
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -48,9 +52,44 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    private var ringerReceiver: BroadcastReceiver? = null
+
     init {
         staticReactContext = reactContext
         registerNetworkCallback()
+        registerRingerModeReceiver()
+    }
+
+    private fun registerRingerModeReceiver() {
+        try {
+            val filter = IntentFilter().apply {
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                }
+            }
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    emitEvent("onRingerModeChanged", emptyMap())
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                reactContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                reactContext.registerReceiver(receiver, filter)
+            }
+            ringerReceiver = receiver
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun invalidate() {
+        super.invalidate()
+        try {
+            ringerReceiver?.let { reactContext.unregisterReceiver(it) }
+            ringerReceiver = null
+        } catch (_: Exception) {
+        }
     }
 
     private fun registerNetworkCallback() {
@@ -128,6 +167,33 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("CLEAR_FAILED", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getDeviceRingerMode(promise: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val nm = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val filter = nm?.currentInterruptionFilter
+                if (
+                    filter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+                    filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+                    filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+                ) {
+                    promise.resolve("SILENT")
+                    return
+                }
+            }
+
+            val am = reactContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            when (am?.ringerMode) {
+                AudioManager.RINGER_MODE_SILENT -> promise.resolve("SILENT")
+                AudioManager.RINGER_MODE_VIBRATE -> promise.resolve("VIBRATE")
+                else -> promise.resolve("NORMAL")
+            }
+        } catch (e: Exception) {
+            promise.resolve("NORMAL")
         }
     }
 

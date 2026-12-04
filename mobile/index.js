@@ -12,10 +12,15 @@ import {
   flushDoseActionQueue,
   handleNotifeeActionEvent,
 } from './src/services/notifications/alarmActionHandler';
+import { resyncTriggerChannelsForRingerMode } from './src/services/notifications/notifeeAlarmService';
 
 if (Platform.OS === 'android' && NativeModules.AlarmBridgeModule) {
-  new NativeEventEmitter(NativeModules.AlarmBridgeModule).addListener('onNetworkReconnected', () => {
+  const alarmEmitter = new NativeEventEmitter(NativeModules.AlarmBridgeModule);
+  alarmEmitter.addListener('onNetworkReconnected', () => {
     flushDoseActionQueue().catch(() => {});
+  });
+  alarmEmitter.addListener('onRingerModeChanged', () => {
+    resyncTriggerChannelsForRingerMode().catch(() => {});
   });
 }
 

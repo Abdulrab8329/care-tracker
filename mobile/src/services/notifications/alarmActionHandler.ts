@@ -1,8 +1,4 @@
 import notifee, {
-  AndroidCategory,
-  AndroidImportance,
-  AndroidStyle,
-  AndroidVisibility,
   Event,
   EventType,
   TimestampTrigger,
@@ -13,8 +9,10 @@ import { TokenStorage } from '../api/tokenStorage';
 import { PersistentStorage } from '../storage/persistentStorage';
 import { NativeAlarmService } from './nativeAlarmService';
 import {
+  buildRingerAwareAlarmAndroid,
   ensureDoseChannels,
   getAlarmSoundConfig,
+  getExpectedChannelIdForMode,
 } from './notifeeAlarmService';
 
 const OFFLINE_QUEUE_KEY = 'offline_dose_action_queue_v1';
@@ -88,12 +86,37 @@ export const flushOfflineDoseActions = flushDoseActionQueue;
 
 export async function handleNotifeeActionEvent(event: Event): Promise<void> {
   const { type, detail } = event;
+  const notification = detail.notification;
+
+  // Trigger-time check: if device switched to Silent/Vibrate/DND after scheduling, re-post on the matching channel
+  if (type === EventType.DELIVERED && notification?.data?.type === 'DOSE_ALARM') {
+    if (notification.data?.ringerChecked === '1') return;
+    const config = await getAlarmSoundConfig();
+    const channels = await ensureDoseChannels(config);
+    const expectedChannelId = await getExpectedChannelIdForMode(channels);
+
+    if (notification.android?.channelId !== expectedChannelId && notification.id) {
+      await notifee.cancelNotification(notification.id).catch(() => {});
+      await NativeAlarmService.stopAlarmSound().catch(() => {});
+      const updatedAndroid = await buildRingerAwareAlarmAndroid({
+        channels,
+        body: notification.body || 'Time to take your scheduled medicines',
+        color: notification.android?.color,
+      });
+      await notifee.displayNotification({
+        ...notification,
+        data: { ...notification.data, ringerChecked: '1' },
+        android: updatedAndroid,
+      });
+    }
+    return;
+  }
+
   if (type !== EventType.ACTION_PRESS || !detail.pressAction?.id) {
     return;
   }
 
   const actionId = detail.pressAction.id;
-  const notification = detail.notification;
   const data = notification?.data || {};
 
   if (notification?.id) {
@@ -115,7 +138,7 @@ export async function handleNotifeeActionEvent(event: Event): Promise<void> {
 
   if (actionId === 'SNOOZE_10M') {
     const config = await getAlarmSoundConfig();
-    const { channelId, sound } = await ensureDoseChannels(config);
+    const channels = await ensureDoseChannels(config);
     const snoozeAt = Date.now() + 10 * 60 * 1000;
     const trigger: TimestampTrigger = {
       type: TriggerType.TIMESTAMP,
@@ -132,34 +155,19 @@ export async function handleNotifeeActionEvent(event: Event): Promise<void> {
       flushDoseActionQueue().catch(() => {});
     }
 
+    const body = notification?.body || 'Time to take your scheduled medicines';
+    const androidConfig = await buildRingerAwareAlarmAndroid({
+      channels,
+      body,
+    });
+
     await notifee.createTriggerNotification(
       {
         id: `snooze_${notification?.id || Date.now()}`,
         title: `⏰ Snoozed: ${notification?.title || 'Medicine Reminder'}`,
-        body: notification?.body || 'Time to take your scheduled medicines',
+        body,
         data,
-        android: {
-          channelId,
-          importance: AndroidImportance.HIGH,
-          visibility: AndroidVisibility.PUBLIC,
-          category: AndroidCategory.ALARM,
-          sound,
-          loopSound: true,
-          vibrationPattern: [300, 500, 300, 500],
-          ongoing: true,
-          autoCancel: false,
-          fullScreenAction: { id: 'default' },
-          pressAction: { id: 'default' },
-          style: {
-            type: AndroidStyle.BIGTEXT,
-            text: notification?.body || 'Time to take your scheduled medicines',
-          },
-          actions: [
-            { title: '✓ Take', pressAction: { id: 'TAKE_DOSE' } },
-            { title: '✕ Skip', pressAction: { id: 'SKIP_DOSE' } },
-            { title: '⏰ Snooze 10m', pressAction: { id: 'SNOOZE_10M' } },
-          ],
-        },
+        android: androidConfig,
       },
       trigger
     );

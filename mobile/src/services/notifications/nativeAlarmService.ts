@@ -163,6 +163,22 @@ export const NativeAlarmService = {
   },
 
   /**
+   * Query current device ringer/DND mode ('NORMAL' | 'VIBRATE' | 'SILENT').
+   */
+  async getDeviceRingerMode(): Promise<'NORMAL' | 'VIBRATE' | 'SILENT'> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.getDeviceRingerMode) {
+      return 'NORMAL';
+    }
+    try {
+      const mode = await AlarmBridgeModule.getDeviceRingerMode();
+      if (mode === 'SILENT' || mode === 'VIBRATE') return mode;
+      return 'NORMAL';
+    } catch {
+      return 'NORMAL';
+    }
+  },
+
+  /**
    * Check if POST_NOTIFICATIONS permission is granted (Android 13+).
    */
   async checkNotificationPermission(): Promise<boolean> {

@@ -40,6 +40,7 @@ import {
 } from '../services/notifications/alarmActionHandler';
 import { AlarmSyncEngine } from '../services/notifications/alarmSyncEngine';
 import { NativeAlarmService } from '../services/notifications/nativeAlarmService';
+import { resyncTriggerChannelsForRingerMode } from '../services/notifications/notifeeAlarmService';
 import { InvitationService, PendingInviteForMe } from '../services/api/invitationService';
 import { PersistentStorage } from '../services/storage/persistentStorage';
 import {
@@ -109,13 +110,19 @@ export function RootNavigator() {
         if (nextState === 'active') {
           flushDoseActionQueue().catch(() => {});
         }
+        if (nextState === 'active' || nextState === 'background') {
+          resyncTriggerChannelsForRingerMode().catch(() => {});
+        }
       });
-      const netEmitter =
+      const nativeEmitter =
         Platform.OS === 'android' && NativeModules.AlarmBridgeModule
           ? new NativeEventEmitter(NativeModules.AlarmBridgeModule)
           : null;
-      const netSub = netEmitter?.addListener('onNetworkReconnected', () => {
+      const netSub = nativeEmitter?.addListener('onNetworkReconnected', () => {
         flushDoseActionQueue().catch(() => {});
+      });
+      const ringerSub = nativeEmitter?.addListener('onRingerModeChanged', () => {
+        resyncTriggerChannelsForRingerMode().catch(() => {});
       });
       return () => {
         unsubscribeRefresh();
@@ -123,6 +130,7 @@ export function RootNavigator() {
         unsubscribeNotifee();
         appStateSub.remove();
         netSub?.remove();
+        ringerSub?.remove();
       };
     }
     return undefined;

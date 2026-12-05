@@ -86,11 +86,10 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
         PersistentStorage.setItem('auth_user', JSON.stringify(loggedInUser)).catch(() => {});
         syncFcmToken().catch(() => {});
 
-        const needsOnboarding = Boolean(result.isNewUser || !loggedInUser.phone);
         set({
           user: loggedInUser,
-          isAuthenticated: !needsOnboarding,
-          currentStep: needsOnboarding ? 'onboarding' : 'authenticated',
+          isAuthenticated: true,
+          currentStep: 'authenticated',
         });
 
         return { success: true };
@@ -235,7 +234,8 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
 
         set({
           user: verifiedUser,
-          currentStep: 'onboarding',
+          isAuthenticated: true,
+          currentStep: 'authenticated',
         });
         return true;
       }
@@ -246,7 +246,8 @@ export const useAuthStore = createStore<AuthState>((set, get) => ({
     // Local / Dev Fallback: Accept 6-digit code
     if (code.length === 6) {
       set({
-        currentStep: 'onboarding',
+        isAuthenticated: true,
+        currentStep: 'authenticated',
       });
       return true;
     }

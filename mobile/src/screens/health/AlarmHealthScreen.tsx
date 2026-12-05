@@ -9,6 +9,8 @@ import {
   Alert,
   Linking,
   Switch,
+  Modal,
+  Pressable,
 } from 'react-native';
 import {
   Bell,
@@ -18,6 +20,7 @@ import {
   CheckCircle2,
   ChevronRight,
   LogOut,
+  MoreVertical,
   RefreshCw,
   ShieldAlert,
   FileText,
@@ -63,6 +66,7 @@ export function ProfileScreen() {
   const [isTestingAlarm, setIsTestingAlarm] = useState(false);
   const [isSetupModalVisible, setIsSetupModalVisible] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   const checkDiagnostics = useCallback(async () => {
     if (!isNative) return;
@@ -192,11 +196,40 @@ export function ProfileScreen() {
               </Text>
             </View>
           </View>
-          <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
-            <LogOut size={16} color="#DC2626" />
+          <TouchableOpacity
+            style={styles.logoutBtn}
+            onPress={() => setIsProfileMenuOpen(true)}
+            accessibilityLabel="Account options"
+          >
+            <MoreVertical size={18} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
       </Card>
+
+      <Modal
+        visible={isProfileMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsProfileMenuOpen(false)}
+      >
+        <Pressable style={styles.menuBackdrop} onPress={() => setIsProfileMenuOpen(false)}>
+          <View style={styles.profileMenuCard}>
+            <TouchableOpacity
+              style={styles.profileMenuItem}
+              disabled={isDeletingAccount}
+              onPress={() => {
+                setIsProfileMenuOpen(false);
+                handleConfirmDeleteAccount();
+              }}
+            >
+              <Trash2 size={16} color={colors.error} />
+              <Text style={[styles.profileMenuText, { color: colors.error }]}>
+                {isDeletingAccount ? 'Deleting Account...' : 'Delete Account'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
 
       {/* SECTION 2: ALARM & SOUND SETTINGS */}
       <Text style={styles.sectionHeading}>ALARM & SOUND SETTINGS</Text>
@@ -347,14 +380,11 @@ export function ProfileScreen() {
         <View style={styles.divider} />
         <TouchableOpacity
           style={styles.legalRow}
-          onPress={handleConfirmDeleteAccount}
-          disabled={isDeletingAccount}
+          onPress={handleConfirmLogout}
         >
           <View style={styles.accordionTitleRow}>
-            <Trash2 size={16} color={colors.error} />
-            <Text style={[styles.accordionTitle, { color: colors.error }]}>
-              {isDeletingAccount ? 'Deleting Account...' : 'Delete Account'}
-            </Text>
+            <LogOut size={16} color={colors.error} />
+            <Text style={[styles.accordionTitle, { color: colors.error }]}>Sign Out</Text>
           </View>
           <ChevronRight size={17} color={colors.error} />
         </TouchableOpacity>
@@ -388,6 +418,32 @@ const styles = StyleSheet.create({
   profileCard: {
     padding: spacing.md,
     marginBottom: spacing.lg,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.25)',
+    alignItems: 'flex-end',
+    paddingTop: 96,
+    paddingRight: spacing.lg,
+  },
+  profileMenuCard: {
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    elevation: 6,
+  },
+  profileMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  profileMenuText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   profileRow: {
     flexDirection: 'row',

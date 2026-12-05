@@ -168,15 +168,10 @@ export function RootNavigator({ fromAlarm = false }: { fromAlarm?: boolean }) {
         authUserId
       );
       setPendingInvites((prev) => prev.filter((p) => p.inviteId !== invite.inviteId));
-      const setupDone = await PersistentStorage.getItem(ALARM_TONE_SETUP_DONE_KEY);
-      if (setupDone !== '1') {
-        setShowAlarmSetupModal(true);
-      } else {
-        Alert.alert(
-          'Connected',
-          `You are now connected to ${invite.patientName}'s medicine schedule.`
-        );
-      }
+      Alert.alert(
+        'Connected',
+        `You are now connected to ${invite.patientName}'s medicine schedule.`
+      );
     } catch (err: any) {
       Alert.alert(
         'Unable to Connect',

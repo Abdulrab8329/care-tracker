@@ -374,12 +374,12 @@ export function FamilyScreen() {
                   CARETAKERS ({patientCaretakers.length})
                 </Text>
                 <TouchableOpacity
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                   onPress={() => handleOpenInviteCaretaker(patient)}
                   style={styles.inviteBtn}
                 >
-                  <UserPlus size={13} color={colors.primary} strokeWidth={2} />
-                  <Text style={styles.inviteLink}>Invite</Text>
+                  <UserPlus size={16} color={colors.primary} strokeWidth={2.4} />
+                  <Text style={styles.inviteLink}>Invite Caretaker</Text>
                 </TouchableOpacity>
               </View>
 
@@ -822,7 +822,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     letterSpacing: 0.5,
   },
-  inviteBtn: {
+inviteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,

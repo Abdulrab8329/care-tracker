@@ -37,5 +37,6 @@
         android:strokeColor="#FFFFFF"
         android:strokeWidth="4"
         android:strokeLineCap="round"
-        android:pathData="M144,146L144,132M144,146L154,152" />
+        android:strokeLineJoin="round"
+        android:pathData="M136.3,139.6L144,146L157,153.5" />
 </vector>

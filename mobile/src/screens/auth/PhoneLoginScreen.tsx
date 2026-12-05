@@ -127,9 +127,7 @@ export function PhoneLoginScreen() {
                 activeOpacity={0.75}
                 onPress={() => setShowPhoneFallback((prev) => !prev)}
               >
-                <Text style={styles.phoneToggleText}>
-                  {showPhoneFallback ? 'Hide Phone OTP Login' : 'Use Phone Number instead'}
-                </Text>
+               
               </TouchableOpacity>
 
               {showPhoneFallback && (

@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
-const SETTLE_MS = 650;
-const FADE_MS = 250;
+const SETTLE_MS = 1100;
+const FADE_MS = 400;
 const HEART =
   'M144,178C118,158 108,146 108,132C108,120 117,112 128,112C135,112 141,116 144,122C147,116 153,112 160,112C171,112 180,120 180,132C180,146 170,158 144,178Z';
 
@@ -35,7 +35,8 @@ export function SplashOverlay({ ready, skip = false }: Props) {
   if (skip || !visible) return null;
 
   const scale = intro.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] });
-  const rotate = intro.interpolate({ inputRange: [0, 1], outputRange: ['-70deg', '0deg'] });
+  const hourRotate = intro.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-55deg'] });
+  const minuteRotate = intro.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '60deg'] });
   const textOpacity = intro.interpolate({
     inputRange: [0.4, 1],
     outputRange: [0, 1],
@@ -61,13 +62,25 @@ export function SplashOverlay({ ready, skip = false }: Props) {
               </G>
             </G>
           </Svg>
-          <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate }] }]}>
+          <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate: hourRotate }] }]}>
             <Svg width={120} height={120} viewBox="0 0 120 120">
               <Path
-                d="M60,60L60,46M60,60L70,66"
+                d="M60,60L60,50"
                 stroke="#FFFFFF"
                 strokeWidth={4}
                 strokeLinecap="round"
+                fill="none"
+              />
+            </Svg>
+          </Animated.View>
+          <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate: minuteRotate }] }]}>
+            <Svg width={120} height={120} viewBox="0 0 120 120">
+              <Path
+                d="M60,60L60,45"
+                stroke="#FFFFFF"
+                strokeWidth={4}
+                strokeLinecap="round"
+                fill="none"
               />
             </Svg>
           </Animated.View>

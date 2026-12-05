@@ -8,7 +8,9 @@ import {
 import {
   cancelAllAlarmsForPatient,
   cancelAllScheduledDoseTriggers,
+  cancelPatientDoseAlarms,
   ensureDoseChannels,
+  schedulePatientDoseAlarms,
 } from './notifeeAlarmService';
 import { groupDosesByTime } from '../../utils/doseGrouping';
 import { PersistentStorage } from '../storage/persistentStorage';
@@ -43,11 +45,10 @@ export const AlarmSyncEngine = {
     }
 
     await ensureDoseChannels();
-    await cancelAllScheduledDoseTriggers();
 
     const exactAlarmGranted = NativeAlarmService.isNativeModuleAvailable()
-      ? await NativeAlarmService.checkExactAlarmPermission().catch(() => true)
-      : true;
+      ? await NativeAlarmService.checkExactAlarmPermission().catch(() => false)
+      : false;
 
     const isPatientAlarmEnabled = (p: Patient) => {
       if (p.alarmsEnabledOnThisDevice === true) return true;
@@ -143,12 +144,32 @@ export const AlarmSyncEngine = {
         };
 
         try {
-          await NativeAlarmService.scheduleAlarm(alarmItem);
+          const nativeOk =
+            exactAlarmGranted && (await NativeAlarmService.scheduleAlarm(alarmItem));
+          if (nativeOk) {
+            await cancelPatientDoseAlarms(alarmItem.id);
+          } else {
+            await schedulePatientDoseAlarms({
+              alarmId: alarmItem.id,
+              patientId: alarmItem.patientId,
+              patientName: alarmItem.patientName,
+              patientColor: alarmItem.patientColor,
+              title: alarmItem.title,
+              body: alarmItem.body,
+              preReminderBody: body,
+              timestampMs: scheduledTimeMs,
+              doseIds: group.doses.map((d) => d.id),
+            });
+          }
           scheduledAlarms.push(alarmItem);
         } catch (e) {
-          console.warn('Failed to schedule native alarm item:', e);
+          console.warn('Failed to schedule alarm item:', e);
         }
       }
+    }
+
+    if (exactAlarmGranted && scheduledAlarms.length > 0) {
+      await cancelAllScheduledDoseTriggers();
     }
 
     await PersistentStorage.setItem(OFFLINE_ALARMS_KEY, JSON.stringify(scheduledAlarms)).catch(() => {});

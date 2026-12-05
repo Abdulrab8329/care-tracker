@@ -47,15 +47,17 @@ import {
   ALARM_TONE_SETUP_DONE_KEY,
   AlarmToneSetupModal,
 } from '../components/notifications/AlarmToneSetupModal';
+import { SplashOverlay } from '../components/SplashOverlay';
 import { colors } from '../theme/colors';
 
-export function RootNavigator() {
+export function RootNavigator({ fromAlarm = false }: { fromAlarm?: boolean }) {
   const insets = useSafeAreaInsets();
   const currentStep = useAuthStore((s) => s.currentStep);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authUserId = useAuthStore((s) => s.user?.id);
   const initAuth = useAuthStore((s) => s.initAuth);
   const bootstrapData = usePatientStore((s) => s.bootstrapData);
+  const [authHydrated, setAuthHydrated] = useState(false);
   const [currentTab, setCurrentTab] = useState<MainTabType>('today');
   const [isAddPatientModalVisible, setIsAddPatientModalVisible] = useState(false);
   const [pendingInvites, setPendingInvites] = useState<PendingInviteForMe[]>([]);
@@ -90,7 +92,7 @@ export function RootNavigator() {
 
   // Restore authenticated session on app launch
   useEffect(() => {
-    initAuth();
+    initAuth().finally(() => setAuthHydrated(true));
   }, [initAuth]);
 
   useEffect(() => {
@@ -185,26 +187,14 @@ export function RootNavigator() {
     }
   };
 
-  // Unauthenticated Flow
-  if (currentStep === 'phone') {
-    return <PhoneLoginScreen />;
-  }
+  const renderContent = () => {
+    if (currentStep === 'phone') return <PhoneLoginScreen />;
+    if (currentStep === 'invite') return <InvitationLoginScreen />;
+    if (currentStep === 'otp') return <OtpVerificationScreen />;
+    if (currentStep === 'onboarding') return <OnboardingScreen />;
 
-  if (currentStep === 'invite') {
-    return <InvitationLoginScreen />;
-  }
-
-  if (currentStep === 'otp') {
-    return <OtpVerificationScreen />;
-  }
-
-  if (currentStep === 'onboarding') {
-    return <OnboardingScreen />;
-  }
-
-  // Authenticated Main Tabs Flow
-  return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    return (
+      <View style={[styles.container, { paddingTop: insets.top }]}>
       <StatusBar barStyle="dark-content" />
 
       {/* Top Patient Switcher Bar (Visible on Today, Medicines, Family, History) */}
@@ -283,10 +273,21 @@ export function RootNavigator() {
         }}
       />
     </View>
+    );
+  };
+
+  return (
+    <View style={styles.root}>
+      {renderContent()}
+      <SplashOverlay ready={authHydrated} skip={fromAlarm} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.surface,

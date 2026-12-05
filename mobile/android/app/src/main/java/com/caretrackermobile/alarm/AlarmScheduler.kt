@@ -32,18 +32,26 @@ object AlarmScheduler {
         try {
             val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
             if (canExact) {
-                val showIntent = Intent(context, MainActivity::class.java).apply {
-                    this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                try {
+                    val showIntent = Intent(context, MainActivity::class.java).apply {
+                        this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                    val showPi = PendingIntent.getActivity(context, alarm.notificationId + 1000, showIntent, flags)
+                    alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pendingIntent)
+                    AlarmStorage.saveAlarm(context, alarm)
+                    return true
+                } catch (_: SecurityException) {
+                    // Fall through to inexact idle-safe alarm below
                 }
-                val showPi = PendingIntent.getActivity(context, alarm.notificationId + 1000, showIntent, flags)
-                alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pendingIntent)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
             } else {
                 alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
             }
             AlarmStorage.saveAlarm(context, alarm)
-            return true
+            return canExact
         } catch (_: SecurityException) {
             return false
         }

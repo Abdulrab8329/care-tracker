@@ -98,16 +98,16 @@ class AlarmReceiver : BroadcastReceiver() {
     private fun ensureChannels(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         listOf(
-            Triple(CHANNEL_NORMAL, "Medicine Alarms", false),
-            Triple(CHANNEL_VIBRATE, "Medicine Alarms (Vibrate)", false),
+            Triple(CHANNEL_NORMAL, "Medicine Alarms", true),
+            Triple(CHANNEL_VIBRATE, "Medicine Alarms (Vibrate)", true),
             Triple(CHANNEL_SILENT, "Medicine Alarms (Silent)", false)
-        ).forEach { (id, name, _) ->
+        ).forEach { (id, name, vibrate) ->
             if (nm.getNotificationChannel(id) == null) {
                 val ch = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
                     lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
                     setBypassDnd(false)
                     setSound(null, null)
-                    enableVibration(false)
+                    enableVibration(vibrate)
                 }
                 nm.createNotificationChannel(ch)
             }

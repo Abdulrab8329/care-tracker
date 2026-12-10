@@ -1,6 +1,7 @@
 package com.caretrackermobile.alarm
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -79,6 +80,9 @@ object AlarmScheduler {
             alarmManager.cancel(pendingIntent)
             pendingIntent.cancel()
         }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.cancel(notificationId)
+        AlarmRinger.stop()
         AlarmStorage.removeAlarm(context, alarmId)
     }
 }

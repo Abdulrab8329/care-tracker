@@ -9,7 +9,53 @@ import {
 } from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance } from '@notifee/react-native';
 import { AuthService } from '../api/authService';
+import { DoseService } from '../api/doseService';
+import { PatientService } from '../api/patientService';
+import { TokenStorage } from '../api/tokenStorage';
+import { PersistentStorage } from '../storage/persistentStorage';
+import { AlarmSyncEngine } from './alarmSyncEngine';
 import { getDefaultNotificationSound } from './ringtonePickerService';
+
+let isSyncingAlarms = false;
+
+export async function syncAlarmsFromServerInBackground(opts?: {
+  refreshStore?: boolean;
+}): Promise<void> {
+  if (isSyncingAlarms) return;
+  isSyncingAlarms = true;
+  try {
+    const tokens = await TokenStorage.restoreTokens();
+    if (!tokens.accessToken && !tokens.refreshToken) return;
+
+    const patients = await PatientService.getPatients();
+    if (patients.length === 0) return;
+
+    const todayLists = await Promise.all(
+      patients.map((p) => DoseService.getTodayDoses(p.id).catch(() => []))
+    );
+    const todayDoses = todayLists.flat();
+
+    await Promise.all([
+      PersistentStorage.setItem('offline_cached_patients_v1', JSON.stringify(patients)).catch(
+        () => {}
+      ),
+      PersistentStorage.setItem('offline_cached_today_doses_v1', JSON.stringify(todayDoses)).catch(
+        () => {}
+      ),
+    ]);
+
+    if (opts?.refreshStore) {
+      const { usePatientStore } = require('../../store/usePatientStore');
+      usePatientStore.setState({ patients, todayDoses });
+    }
+
+    await AlarmSyncEngine.syncTodayAlarmsToNative(patients, todayDoses);
+  } catch (err) {
+    console.warn('[FCM] Background alarm sync failed:', err);
+  } finally {
+    isSyncingAlarms = false;
+  }
+}
 
 export type FcmRemoteMessage = Parameters<Parameters<typeof onMessage>[1]>[0];
 
@@ -119,6 +165,10 @@ export async function displayRemoteNotification(remoteMessage: FcmRemoteMessage)
 export function registerFcmForegroundListener(): () => void {
   return onMessage(getMessaging(), async (remoteMessage: FcmRemoteMessage) => {
     try {
+      if (remoteMessage.data?.type === 'SYNC_ALARMS') {
+        await syncAlarmsFromServerInBackground({ refreshStore: true });
+        return;
+      }
       await displayRemoteNotification(remoteMessage);
     } catch (err) {
       console.warn('[FCM] Foreground notification display error:', err);

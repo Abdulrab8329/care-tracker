@@ -195,7 +195,13 @@ export function TodayScreen() {
   const renderMedicineCard = ({ item: dose }: { item: DoseEvent }) => {
     const isTaken = dose.status === 'taken';
     const isSkipped = dose.status === 'skipped';
-    const isDue = dose.status === 'due';
+    const isSnoozed = Boolean(
+      !isTaken &&
+        !isSkipped &&
+        dose.snoozedUntil &&
+        new Date(dose.snoozedUntil).getTime() > Date.now()
+    );
+    const isDue = dose.status === 'due' && !isSnoozed;
     const food = formatFoodInstruction(dose.foodInstruction);
 
     return (
@@ -238,6 +244,11 @@ export function TodayScreen() {
               ) : isSkipped ? (
                 <View style={[styles.statusBadge, styles.badgeSkipped]}>
                   <Text style={styles.badgeSkippedText}>Skipped</Text>
+                </View>
+              ) : isSnoozed ? (
+                <View style={[styles.statusBadge, styles.badgeUpcoming]}>
+                  <Clock size={16} color="#1E40AF" />
+                  <Text style={styles.badgeUpcomingText}>Snoozed</Text>
                 </View>
               ) : isDue ? (
                 <View style={[styles.statusBadge, styles.badgeDue]}>

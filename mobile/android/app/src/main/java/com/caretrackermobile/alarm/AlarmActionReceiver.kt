@@ -4,6 +4,8 @@ import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -17,6 +19,10 @@ class AlarmActionReceiver : BroadcastReceiver() {
         const val ACTION_TAKE = "com.caretrackermobile.ACTION_TAKE"
         const val ACTION_SKIP = "com.caretrackermobile.ACTION_SKIP"
         const val ACTION_SNOOZE = "com.caretrackermobile.ACTION_SNOOZE"
+        const val ACTION_DISMISSED = "com.caretrackermobile.ACTION_DISMISSED"
+        private const val MAX_SWIPE_RETRIES = 6
+        private const val GRACE_WINDOW_MS = 15 * 60 * 1000L
+        private const val RE_RING_DELAY_MS = 2 * 60 * 1000L
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -31,6 +37,56 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val medicinesJson = intent.getStringExtra("medicinesJson") ?: "[]"
 
         AlarmRinger.stop()
+
+        if (action == ACTION_DISMISSED) {
+            val retryCount = intent.getIntExtra("retryCount", 0)
+            val firstTriggeredAt = intent.getLongExtra("firstTriggeredAt", System.currentTimeMillis())
+            val elapsed = System.currentTimeMillis() - firstTriggeredAt
+            val stillActive = alarmId.isBlank() || AlarmStorage.getAllAlarms(context).any { it.id == alarmId }
+            if (!stillActive || retryCount >= MAX_SWIPE_RETRIES || elapsed > GRACE_WINDOW_MS) {
+                return
+            }
+
+            // Re-post silently after 1.5s (respects Android 15 cooldown) and schedule a 2-min re-ring
+            val pendingResult = goAsync()
+            val appCtx = context.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                try {
+                    AlarmReceiver.postAlarmNotification(
+                        context = appCtx,
+                        alarmId = alarmId,
+                        notificationId = notificationId,
+                        patientId = patientId,
+                        patientName = patientName,
+                        patientColor = patientColor,
+                        title = title,
+                        body = body,
+                        medicinesJson = medicinesJson,
+                        retryCount = retryCount + 1,
+                        firstTriggeredAt = firstTriggeredAt,
+                        silentRepost = true
+                    )
+                    if (alarmId.isNotBlank()) {
+                        val reRingAlarm = AlarmData(
+                            id = alarmId,
+                            notificationId = notificationId,
+                            patientId = patientId,
+                            patientName = patientName,
+                            patientColor = patientColor,
+                            title = title,
+                            body = body,
+                            timestampMs = System.currentTimeMillis() + RE_RING_DELAY_MS,
+                            medicinesJson = medicinesJson
+                        )
+                        AlarmScheduler.scheduleAlarm(appCtx, reRingAlarm)
+                    }
+                } finally {
+                    pendingResult.finish()
+                }
+            }, 1500L)
+            return
+        }
+
         if (notificationId != 0) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(notificationId)
@@ -46,8 +102,9 @@ class AlarmActionReceiver : BroadcastReceiver() {
 
         if (action == ACTION_SNOOZE) {
             val snoozeAt = System.currentTimeMillis() + 10 * 60 * 1000L
+            val targetAlarmId = alarmId.removePrefix("snooze_")
             val snoozeAlarm = AlarmData(
-                id = if (alarmId.startsWith("snooze_")) alarmId else "snooze_$alarmId",
+                id = targetAlarmId,
                 notificationId = notificationId,
                 patientId = patientId,
                 patientName = patientName,

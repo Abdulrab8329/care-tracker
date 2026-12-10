@@ -126,6 +126,46 @@ export async function handleNotifeeActionEvent(event: Event): Promise<void> {
     return;
   }
 
+  if (type === EventType.DISMISSED && notification?.data?.type === 'DOSE_ALARM') {
+    await NativeAlarmService.stopAlarmSound().catch(() => {});
+    const dismissCount = Number(notification.data?.dismissCount || '0');
+    const firstTriggeredAt = Number(notification.data?.firstTriggeredAt || String(Date.now()));
+    const withinGrace = Date.now() - firstTriggeredAt <= 15 * 60 * 1000;
+    if (dismissCount < 6 && withinGrace && notification.id) {
+      setTimeout(async () => {
+        try {
+          const config = await getAlarmSoundConfig();
+          const channels = await ensureDoseChannels(config);
+          const body = notification.body || 'Time to take your scheduled medicines';
+          const silentAndroid = await buildRingerAwareAlarmAndroid({
+            channels,
+            body,
+            color: notification.android?.color,
+          });
+          await notifee.displayNotification({
+            ...notification,
+            data: {
+              ...notification.data,
+              dismissCount: String(dismissCount + 1),
+              firstTriggeredAt: String(firstTriggeredAt),
+            },
+            android: {
+              ...silentAndroid,
+              channelId: channels.silentChannelId,
+              sound: undefined,
+              loopSound: false,
+              vibrationPattern: undefined,
+              fullScreenAction: undefined,
+            },
+          });
+        } catch {
+          // Ignore re-post errors
+        }
+      }, 1500);
+    }
+    return;
+  }
+
   if (type !== EventType.ACTION_PRESS || !detail.pressAction?.id) {
     return;
   }
@@ -175,10 +215,13 @@ export async function handleNotifeeActionEvent(event: Event): Promise<void> {
       body,
     });
 
+    const targetId = (notification?.id || `snooze_${Date.now()}`).replace(/^snooze_/, '');
     await notifee.createTriggerNotification(
       {
-        id: `snooze_${notification?.id || Date.now()}`,
-        title: `⏰ Snoozed: ${notification?.title || 'Medicine Reminder'}`,
+        id: targetId,
+        title: notification?.title?.startsWith('⏰')
+          ? notification.title
+          : `⏰ Snoozed: ${notification?.title || 'Medicine Reminder'}`,
         body,
         data,
         android: androidConfig,

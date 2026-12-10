@@ -59,6 +59,7 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
         staticReactContext = reactContext
         registerNetworkCallback()
         registerRingerModeReceiver()
+        OfflineSyncJobService.schedulePeriodic(reactContext)
     }
 
     private fun registerRingerModeReceiver() {
@@ -305,6 +306,36 @@ class AlarmBridgeModule(private val reactContext: ReactApplicationContext) :
             }
         } catch (e: Exception) {
             promise.reject("BATTERY_CHECK_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun checkFullScreenIntentPermission(promise: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val nm = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                promise.resolve(nm?.canUseFullScreenIntent() ?: true)
+            } else {
+                promise.resolve(true)
+            }
+        } catch (e: Exception) {
+            promise.resolve(true)
+        }
+    }
+
+    @ReactMethod
+    fun requestFullScreenIntentPermission(promise: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                    data = Uri.parse("package:${reactContext.packageName}")
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                reactContext.startActivity(intent)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("FULL_SCREEN_INTENT_ERROR", e.message, e)
         }
     }
 

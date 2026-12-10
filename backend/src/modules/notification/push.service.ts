@@ -1,5 +1,5 @@
 import { CaretakerStatus } from '@prisma/client';
-import { getMessaging } from 'firebase-admin/messaging';
+import { getMessaging, MulticastMessage } from 'firebase-admin/messaging';
 import { firebaseAdmin } from '../../config/firebase';
 import { logger } from '../../config/logger';
 import { prisma } from '../../prisma/client';
@@ -16,19 +16,12 @@ const INVALID_TOKEN_CODES = new Set([
   'messaging/invalid-registration-token',
 ]);
 
-/**
- * Dispatches a high-priority FCM push notification to all active caretakers linked to a patient,
- * and prunes any invalid/unregistered device tokens returned by Firebase.
- */
-export async function sendCaretakerAlert(payload: CaretakerAlertPayload): Promise<void> {
-  if (!firebaseAdmin) {
-    logger.warn({ patientId: payload.patientId }, 'Skipping caretaker FCM alert: Firebase Admin not initialized');
-    return;
-  }
-
+async function collectPatientUserTokens(
+  patientId: string
+): Promise<Map<string, Set<string>>> {
   const caretakers = await prisma.patientCaretaker.findMany({
     where: {
-      patientId: payload.patientId,
+      patientId,
       status: CaretakerStatus.ACTIVE,
       user: { deletedAt: null },
     },
@@ -54,32 +47,29 @@ export async function sendCaretakerAlert(payload: CaretakerAlertPayload): Promis
       tokenToUsers.get(trimmed)!.add(ct.user.id);
     }
   }
+  return tokenToUsers;
+}
 
-  const tokens = Array.from(tokenToUsers.keys());
-  if (tokens.length === 0) {
+async function dispatchMulticastAndPrune(
+  patientId: string,
+  tokenToUsers: Map<string, Set<string>>,
+  message: Omit<MulticastMessage, 'tokens'>,
+  label: string
+): Promise<void> {
+  if (!firebaseAdmin) {
+    logger.warn({ patientId }, `Skipping ${label}: Firebase Admin not initialized`);
     return;
   }
 
+  const tokens = Array.from(tokenToUsers.keys());
+  if (tokens.length === 0) return;
+
   try {
     const response = await getMessaging(firebaseAdmin).sendEachForMulticast({
+      ...message,
       tokens,
-      notification: {
-        title: payload.title,
-        body: payload.body,
-      },
-      data: payload.data,
-      android: {
-        priority: 'high',
-        notification: {
-          channelId: 'caretaker_alerts_v2',
-          icon: 'ic_notification',
-          sound: 'default',
-          color: '#2563EB',
-        },
-      },
     });
 
-    // Prune invalid/unregistered tokens from users.fcm_tokens
     const invalidTokens: string[] = [];
     response.responses.forEach((res, idx) => {
       if (!res.success && res.error && INVALID_TOKEN_CODES.has(res.error.code)) {
@@ -116,13 +106,65 @@ export async function sendCaretakerAlert(payload: CaretakerAlertPayload): Promis
 
     logger.info(
       {
-        patientId: payload.patientId,
+        patientId,
         successCount: response.successCount,
         failureCount: response.failureCount,
       },
-      'Caretaker FCM alert dispatched'
+      `${label} dispatched`
     );
   } catch (err) {
-    logger.error({ err, patientId: payload.patientId }, 'Failed to dispatch caretaker FCM alert');
+    logger.error({ err, patientId }, `Failed to dispatch ${label}`);
   }
+}
+
+/**
+ * Dispatches a high-priority FCM push notification to all active caretakers linked to a patient,
+ * and prunes any invalid/unregistered device tokens returned by Firebase.
+ */
+export async function sendCaretakerAlert(payload: CaretakerAlertPayload): Promise<void> {
+  const tokenToUsers = await collectPatientUserTokens(payload.patientId);
+  await dispatchMulticastAndPrune(
+    payload.patientId,
+    tokenToUsers,
+    {
+      notification: {
+        title: payload.title,
+        body: payload.body,
+      },
+      data: payload.data,
+      android: {
+        priority: 'high',
+        notification: {
+          channelId: 'caretaker_alerts_v2',
+          icon: 'ic_notification',
+          sound: 'default',
+          color: '#2563EB',
+        },
+      },
+    },
+    'Caretaker FCM alert'
+  );
+}
+
+/**
+ * Dispatches a silent high-priority data-only FCM message to all devices linked to a patient
+ * so background/closed apps wake up and re-sync local medicine alarms.
+ */
+export async function sendPatientScheduleSyncPush(patientId: string): Promise<void> {
+  const tokenToUsers = await collectPatientUserTokens(patientId);
+  await dispatchMulticastAndPrune(
+    patientId,
+    tokenToUsers,
+    {
+      data: {
+        type: 'SYNC_ALARMS',
+        patientId,
+        ts: String(Date.now()),
+      },
+      android: {
+        priority: 'high',
+      },
+    },
+    'Patient alarm sync push'
+  );
 }

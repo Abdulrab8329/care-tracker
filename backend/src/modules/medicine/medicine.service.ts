@@ -3,6 +3,7 @@ import { prisma } from '../../prisma/client';
 import { AppError } from '../auth/auth.service';
 import { createUtcTimestamp, formatCalendarDate, generateScheduleOccurrences } from './doseGenerator';
 import { cloudinaryService, CloudinaryUploadParams } from '../../config/cloudinary';
+import { sendPatientScheduleSyncPush } from '../notification/push.service';
 import {
   CreateMedicineInput,
   MedicineSummary,
@@ -21,7 +22,7 @@ export class MedicineService {
     userId: string,
     input: CreateMedicineInput
   ): Promise<MedicineSummary> {
-    return await prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx) => {
       // 1. Verify patient exists and is active
       const patient = await tx.patient.findFirst({
         where: { id: patientId, deletedAt: null },
@@ -127,6 +128,8 @@ export class MedicineService {
         activeSchedules,
       };
     });
+    void sendPatientScheduleSyncPush(patientId).catch(() => {});
+    return created;
   }
 
   /**
@@ -188,7 +191,7 @@ export class MedicineService {
     userId: string,
     input: UpdateMedicineInput
   ): Promise<MedicineSummary> {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.medicine.findUnique({
         where: { id: medicineId },
       });
@@ -231,6 +234,8 @@ export class MedicineService {
         activeSchedules: updated.schedules,
       };
     });
+    void sendPatientScheduleSyncPush(result.patientId).catch(() => {});
+    return result;
   }
 
   /**
@@ -238,7 +243,7 @@ export class MedicineService {
    * Historical taken/skipped records are preserved.
    */
   async discontinueMedicine(medicineId: string, userId: string): Promise<{ message: string }> {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const medicine = await tx.medicine.findUnique({
         where: { id: medicineId },
       });
@@ -290,8 +295,10 @@ export class MedicineService {
         },
       });
 
-      return { message: 'Medicine discontinued and future dose events cancelled' };
+      return { message: 'Medicine discontinued and future dose events cancelled', patientId: medicine.patientId };
     });
+    void sendPatientScheduleSyncPush(result.patientId).catch(() => {});
+    return { message: result.message };
   }
 
   /**
@@ -305,7 +312,7 @@ export class MedicineService {
     userId: string,
     input: UpdateScheduleInput
   ): Promise<ScheduleSummary> {
-    return await prisma.$transaction(async (tx) => {
+    const { newSchedule, patientId } = await prisma.$transaction(async (tx) => {
       const oldSchedule = await tx.schedule.findUnique({
         where: { id: scheduleId },
         include: {
@@ -443,8 +450,10 @@ export class MedicineService {
         },
       });
 
-      return newSchedule;
+      return { newSchedule, patientId: oldSchedule.medicine.patientId };
     });
+    void sendPatientScheduleSyncPush(patientId).catch(() => {});
+    return newSchedule;
   }
 
   /**
@@ -456,7 +465,7 @@ export class MedicineService {
     userId: string,
     input: SyncSchedulesInput
   ): Promise<MedicineSummary> {
-    return await prisma.$transaction(async (tx) => {
+    const synced = await prisma.$transaction(async (tx) => {
       const medicine = await tx.medicine.findUnique({
         where: { id: medicineId },
         include: { patient: true },
@@ -591,6 +600,8 @@ export class MedicineService {
         activeSchedules: createdSchedules,
       };
     });
+    void sendPatientScheduleSyncPush(synced.patientId).catch(() => {});
+    return synced;
   }
 
   /**

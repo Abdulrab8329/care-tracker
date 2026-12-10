@@ -276,6 +276,26 @@ export const NativeAlarmService = {
   },
 
   /**
+   * Check if USE_FULL_SCREEN_INTENT permission is granted (Android 14+).
+   */
+  async checkFullScreenIntentPermission(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.checkFullScreenIntentPermission) {
+      return true;
+    }
+    return AlarmBridgeModule.checkFullScreenIntentPermission();
+  },
+
+  /**
+   * Open system settings to request full-screen intent permission (Android 14+).
+   */
+  async requestFullScreenIntentPermission(): Promise<boolean> {
+    if (!this.isNativeModuleAvailable() || !AlarmBridgeModule.requestFullScreenIntentPermission) {
+      return false;
+    }
+    return AlarmBridgeModule.requestFullScreenIntentPermission();
+  },
+
+  /**
    * Subscribe to native alarm events (onAlarmFired, onAlarmActionTaken, onAlarmActionSkip, onAlarmActionSnooze).
    */
   addEventListener(
